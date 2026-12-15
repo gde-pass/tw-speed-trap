@@ -162,7 +162,12 @@ def load_previous_snapshot(db_path: Path, source: str) -> list[Camera] | None:
     """Rows for one source from the last committed database. Used when a
     dataset's host rejects the CI runner (tgos.tw 403s GitHub IPs): better to
     keep yesterday's freeway cameras than to drop them or fail the week's
-    update. last_seen is preserved so staleness stays visible."""
+    update. last_seen is preserved so staleness stays visible.
+
+    None means there is no previous database to lean on (the caller fails);
+    an empty list means the database exists and simply holds no row of this
+    source — every row of 澎湖 172940 dedupes onto a twin — so an unreachable
+    host leaves nothing to keep and nothing to lose."""
     if not db_path.exists():
         return None
     conn = sqlite3.connect(db_path)
@@ -177,7 +182,7 @@ def load_previous_snapshot(db_path: Path, source: str) -> list[Camera] | None:
         ).fetchall()
     finally:
         conn.close()
-    return [Camera(*row) for row in rows] or None
+    return [Camera(*row) for row in rows]
 
 
 def dataset_key(dataset: int | DirectDataset) -> str:
@@ -271,6 +276,10 @@ def main(argv: list[str] | None = None) -> int:
             previous = load_previous_snapshot(args.fallback_db, source)
             if previous is None:
                 raise
+            if not previous:
+                print("  NOTHING TO KEEP: the previous snapshot holds no row of this source")
+                stale_sources.append((source, "never (no rows in the previous snapshot)"))
+                continue
             print(f"  KEEPING PREVIOUS SNAPSHOT: {len(previous)} cameras (last seen {previous[0].last_seen})")
             all_cameras.extend(previous)
             stale_sources.append((source, previous[0].last_seen))

@@ -26,10 +26,12 @@ def test_missing_db_returns_none(tmp_path):
     assert load_previous_snapshot(tmp_path / "absent.db", "gov.tw:13940") is None
 
 
-def test_unknown_source_returns_none(tmp_path):
+def test_source_without_rows_is_empty_not_missing(tmp_path):
+    # 澎湖 172940: every row dedupes onto a twin, so the db never holds one.
+    # An unreachable host must not fail the week's update for that.
     db = tmp_path / "cameras.db"
     write_sqlite(cams(), db, "2026-08-04")
-    assert load_previous_snapshot(db, "gov.tw:99999") is None
+    assert load_previous_snapshot(db, "gov.tw:99999") == []
 
 
 def test_default_fallback_path_is_the_committed_assets_db():
