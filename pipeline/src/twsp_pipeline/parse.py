@@ -49,6 +49,7 @@ SOURCE_38357 = "gov.tw:38357"
 SOURCE_100855 = "gov.tw:100855"
 SOURCE_164507 = "gov.tw:164507"
 SOURCE_53645 = "gov.tw:53645"
+SOURCE_139129 = "gov.tw:139129"
 # County-portal sources (fetch.DirectDataset): not data.gov.tw ids.
 SOURCE_ELAND_FIXED = "e-land:fixed"
 SOURCE_ELAND_TECH = "e-land:tech"
@@ -557,6 +558,7 @@ def _parse_county_standard(
     place_cols: tuple[str, ...],
     items_cols: tuple[str, ...],
     city: str | None = None,
+    area_and_limit_optional: bool = False,
 ) -> tuple[list[Camera], list[Unresolved], Counter]:
     """Shared county open-data shape (彰化/基隆/澎湖/臺中/新竹縣/臺東): 13940-family
     Chinese columns, with per-county suffix variations on the location and
@@ -566,7 +568,9 @@ def _parse_county_standard(
     coordinate columns are 座標緯度/座標經度 or bare 緯度/經度 (新竹縣), and a
     dataset that omits 縣市 (臺中 83881) passes its city explicitly.
     Speed-measuring rows stay `fixed` so they dedupe against their national
-    7320 twins (彰化's list is byte-identical positions)."""
+    7320 twins (彰化's list is byte-identical positions).
+    `area_and_limit_optional` is for a list that has neither a township nor a
+    speed limit to give (國道 100855 dropped both empty columns in 2026-11)."""
     reader = csv.DictReader(io.StringIO(_strip_bom(text)))
     fields = set(reader.fieldnames or ())
     place_col = _first_present(place_cols, fields)
@@ -575,7 +579,9 @@ def _parse_county_standard(
     lat_col = _first_present(_LAT_COLS, fields)
     lon_col = _first_present(_LON_COLS, fields)
     limit_col = _first_present(_LIMIT_COLS, fields)
-    required = {"行政區", place_col, items_col, lat_col, lon_col, "拍攝方向", limit_col}
+    required = {place_col, items_col, lat_col, lon_col, "拍攝方向"}
+    if not area_and_limit_optional:
+        required |= {"行政區", limit_col}
     if city is None:
         required.add("縣市")
     _require_columns(reader.fieldnames, required, source)
@@ -632,7 +638,7 @@ def parse_172905(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
     return _parse_county_standard(text, today, SOURCE_172905, ("設置地點",), ("取締項目",))
 
 
-_SUFFIXED_PLACE_COLS = ("設置地點(路口或路段)", "設置地點")
+_SUFFIXED_PLACE_COLS = ("設置地點(路口或路段)", "設置地點（路口或路段）", "設置地點")
 _SUFFIXED_ITEMS_COLS = ('取締項目(以"、"分隔)', "取締項目")
 
 
@@ -911,9 +917,19 @@ def parse_38357(text: str, today: str) -> tuple[list[Camera], list[Unresolved], 
 def parse_100855(text: str, today: str) -> tuple[list[Camera], list[Unresolved], Counter]:
     """Freeway-police interchange cameras (國道公路警察局交流道區重點違規錄影地點):
     lane-line and chevron-crossing enforcement at 25 interchanges, county-standard
-    columns with an empty 縣市. All rows are `tech`; the 國道N號 description
-    keeps the row inside freeway_check's corridor rule."""
-    return _parse_county_standard(text, today, SOURCE_100855, _SUFFIXED_PLACE_COLS, ("取締項目",), city="國道")
+    columns. All rows are `tech`; the 國道N號 description keeps the row inside
+    freeway_check's corridor rule. The 2026-11 edition dropped the always-empty
+    縣市/行政區/速限 columns and switched the place header to full-width
+    parentheses, so township and limit are optional here."""
+    return _parse_county_standard(
+        text,
+        today,
+        SOURCE_100855,
+        _SUFFIXED_PLACE_COLS,
+        ("取締項目",),
+        city="國道",
+        area_and_limit_optional=True,
+    )
 
 
 def parse_164507(text: str, today: str) -> tuple[list[Camera], list[Unresolved], Counter]:
@@ -1000,58 +1016,102 @@ def _place_key(place: str) -> str:
     return re.sub(r"\s+", "", place)
 
 
-def parse_53645(
-    text: str, today: str, geocodes: dict[str, tuple[str, str]] | None = None
+def _loose_place_key(place: str, area: str = "") -> str:
+    """Edition-proof form of a 設置位置 text: the 【items】 brackets, the
+    「路口多功能違規科技執法系統」 boilerplate, the leading 行政區 and the 台/臺
+    spelling all come and go between editions of the two 臺南 lists while the
+    junction stays the same."""
+    key = _place_key(_ITEMS_BRACKET.sub("", place)).replace("台", "臺")
+    key = key.replace("路口路口多功能違規科技執法系統", "路口").replace("路口多功能違規科技執法系統", "")
+    if area and key.startswith(area) and len(key) > len(area):
+        key = key[len(area) :]
+    return key
+
+
+def _loose_geocodes(geocodes: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+    """Loose-key view of the table; a loose key that two entries with different
+    coordinates share is left out (exact match only) rather than guessed."""
+    loose: dict[str, tuple[str, str]] = {}
+    clashing: set[str] = set()
+    for key, coords in geocodes.items():
+        short = _loose_place_key(key)
+        if loose.setdefault(short, coords) != coords:
+            clashing.add(short)
+    return {key: coords for key, coords in loose.items() if key not in clashing}
+
+
+def _tainan_type(items: str, default_type: str) -> str:
+    if "超速" in items or "測速" in items:
+        return "fixed"
+    if "闖紅燈" in items:
+        return "red_light"
+    return "tech" if items else default_type
+
+
+def _parse_tainan(
+    text: str,
+    today: str,
+    source: str,
+    default_type: str,
+    geocodes: dict[str, tuple[str, str]] | None,
 ) -> tuple[list[Camera], list[Unresolved], Counter]:
-    """臺南 fixed and tech cameras (臺南市固定式交通違規照相設備設置地點): the
-    city publishes text locations only, so coordinates come from the curated
-    geocode table keyed on 設置位置. A row without an entry is reported as
-    unresolved ("geocode missing") — a new upstream camera is never silently
-    dropped, it shows up in the build report for curation. Items ride inside
-    【…】 in the location text; 拍攝行向 「北向」 is northbound traffic."""
+    """Shared shape of 臺南's two text-only lists (53645 fixed poles, 139129
+    tech enforcement): coordinates come from the curated geocode table keyed on
+    設置位置 — the exact text first, then its edition-proof form. A row without
+    an entry is reported as unresolved ("geocode missing") — a new upstream
+    camera is never silently dropped, it shows up in the build report for
+    curation. Items, when an edition gives them, ride inside 【…】 in the
+    location text; 拍攝行向 「北向」 is northbound traffic."""
     if geocodes is None:
         geocodes = load_geocodes(GEOCODES_53645)
+    loose = _loose_geocodes(geocodes)
+    dataset_id = source.split(":", 1)[1]
     reader = csv.DictReader(io.StringIO(_strip_bom(text)))
-    _require_columns(reader.fieldnames, {"行政區", "設置位置", "拍攝行向", "速限"}, SOURCE_53645)
+    # The 2026-11 editions wrap a header inside its cell ("拍攝\n行向").
+    reader.fieldnames = [re.sub(r"\s+", "", name) for name in reader.fieldnames or []]
+    _require_columns(reader.fieldnames, {"行政區", "設置位置", "拍攝行向", "速限"}, source)
     cameras: list[Camera] = []
     unresolved: list[Unresolved] = []
     stats: Counter = Counter()
     for row in reader:
         place = (row.get("設置位置") or "").strip()
+        area = (row.get("行政區") or "").strip()
+        if not place:
+            stats[f"{dataset_id}_blank_rows"] += 1  # numbered padding rows at the end of the sheet
+            continue
         items = "、".join(_ITEMS_BRACKET.findall(place))
         if _is_section(place):
-            stats["53645_sections_excluded"] += 1
+            stats[f"{dataset_id}_sections_excluded"] += 1
             continue
         # 自動辨識違規停車 systems describe their kerb span in a first bracket,
         # so the item test alone would not recognise them as parking-only.
         if _only_non_moving(items) or "自動辨識違規停車" in place:
-            stats["53645_non_moving_skipped"] += 1
+            stats[f"{dataset_id}_non_moving_skipped"] += 1
             continue
-        coords = geocodes.get(_place_key(place))
+        bare = _loose_place_key(place, area)
+        coords = (
+            geocodes.get(_place_key(place))
+            or loose.get(bare)
+            or loose.get(area + bare)  # table entries written with their district
+        )
         if coords is None:
-            stats["53645_geocode_missing"] += 1
-            unresolved.append(Unresolved(SOURCE_53645, "geocode missing (data/geocodes/53645.yaml)", dict(row)))
+            stats[f"{dataset_id}_geocode_missing"] += 1
+            unresolved.append(Unresolved(source, "geocode missing (data/geocodes/53645.yaml)", dict(row)))
             continue
-        if "超速" in items or "測速" in items or not items:
-            cam_type = "fixed"  # the plain rows are the city's speed/red-light poles that 7320 lists as speed points
-        elif "闖紅燈" in items:
-            cam_type = "red_light"
-        else:
-            cam_type = "tech"
-        description = _ITEMS_BRACKET.sub("", place).strip()
-        area = (row.get("行政區") or "").strip()
+        description = re.sub(r"\s*\n\s*", "", _ITEMS_BRACKET.sub("", place)).strip()
         if area and area not in description:
             description = f"{area} {description}".strip()
         bearing = parse_bearing(row.get("拍攝行向"))
         try:
             lat, lon = normalize_coords(*coords)
         except CoordinateError as e:
-            unresolved.append(Unresolved(SOURCE_53645, str(e), dict(row)))
+            unresolved.append(Unresolved(source, str(e), dict(row)))
             continue
-        stats[f"53645_type:{cam_type}"] += 1
+        cam_type = _tainan_type(items, default_type)
+        stats[f"{dataset_id}_type:{cam_type}"] += 1
         cameras.append(
             Camera(
-                id=make_id(SOURCE_53645, lat, lon, bearing),
+                id=make_id(source, lat, lon, bearing),
                 lat=lat,
                 lon=lon,
                 type=cam_type,
@@ -1059,8 +1119,29 @@ def parse_53645(
                 bearing=bearing,
                 city="臺南市",
                 description=description,
-                source=SOURCE_53645,
+                source=source,
                 last_seen=today,
             )
         )
     return cameras, unresolved, stats
+
+
+def parse_53645(
+    text: str, today: str, geocodes: dict[str, tuple[str, str]] | None = None
+) -> tuple[list[Camera], list[Unresolved], Counter]:
+    """臺南 fixed cameras (臺南市固定式交通違規照相設備設置地點). Until 2026-11
+    this list also carried the tech-enforcement junctions with their items in
+    【…】; a plain row is one of the city's speed/red-light poles that 7320
+    lists as speed points, hence `fixed`."""
+    return _parse_tainan(text, today, SOURCE_53645, "fixed", geocodes)
+
+
+def parse_139129(
+    text: str, today: str, geocodes: dict[str, tuple[str, str]] | None = None
+) -> tuple[list[Camera], list[Unresolved], Counter]:
+    """臺南 tech enforcement (臺南市智慧管理科技執法設備設置地點): the junction
+    systems the city moved out of 53645 on 2026-11-19. Same text-only shape and
+    the same geocode table; this edition names no items, so every row is `tech`
+    and the kerb-side parking systems (which never had a table entry) surface
+    as unresolved instead of being recognised and skipped."""
+    return _parse_tainan(text, today, SOURCE_139129, "tech", geocodes)

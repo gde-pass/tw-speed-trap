@@ -27,10 +27,13 @@ they change over time):
 - [178168](https://data.gov.tw/dataset/178168) 桃園市科技執法設備地點 —
   Taoyuan tech enforcement
 - [53645](https://data.gov.tw/dataset/53645) 臺南市固定式交通違規照相設備設置地點 —
-  Tainan fixed and junction cameras; the city publishes text locations only,
+  Tainan fixed cameras; the city publishes text locations only,
   so rows are joined to the curated coordinates in `data/geocodes/53645.yaml`
   (OSM junction geocoding + national-list twins; a new upstream row is
   reported as "geocode missing" until it is curated)
+- [139129](https://data.gov.tw/dataset/139129) 臺南市智慧管理科技執法設備設置地點 —
+  Tainan tech-enforcement junctions (split out of 53645 in 2026-11); text
+  only, joined to the same geocode table
 - [83881](https://data.gov.tw/dataset/83881) 臺中市科學儀器執法設備取締地點(固定式) —
   Taichung police fixed cameras (speed + red-light, with bearing and limit)
 - [170673](https://data.gov.tw/dataset/170673) 臺中市科技執法取締地點 —

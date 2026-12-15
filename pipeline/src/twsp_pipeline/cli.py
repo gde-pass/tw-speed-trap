@@ -51,6 +51,7 @@ from .parse import (
     SOURCE_100855,
     SOURCE_164507,
     SOURCE_53645,
+    SOURCE_139129,
     SOURCE_ELAND_FIXED,
     SOURCE_ELAND_TECH,
     parse_130111,
@@ -86,6 +87,7 @@ from .parse import (
     parse_100855,
     parse_164507,
     parse_53645,
+    parse_139129,
     parse_eland_fixed,
     parse_eland_tech,
 )
@@ -129,6 +131,7 @@ DATASETS = (
     (83881, parse_83881, SOURCE_83881),
     (170673, parse_170673, SOURCE_170673),
     (53645, parse_53645, SOURCE_53645),
+    (139129, parse_139129, SOURCE_139129),
     (176549, parse_176549, SOURCE_176549),
     (176558, parse_176558, SOURCE_176558),
     (176560, parse_176560, SOURCE_176560),

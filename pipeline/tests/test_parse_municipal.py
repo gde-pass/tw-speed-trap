@@ -544,6 +544,27 @@ def test_100855_interchange_cameras_are_tech_on_the_freeway():
     assert cam.description == "國道1號南向40.5 公里"
 
 
+# 2026-11 edition, verbatim: 縣市/行政區/速限 gone, full-width parentheses.
+CSV_100855_2026_11 = """設備編號,型式,科技執法種類,取締項目,設置區域描述,設置地點（路口或路段）,座標緯度,座標經度,拍攝方向,管轄單位
+1,高解析度攝影鏡頭,交流道區重點違規錄影,跨越槽化線、跨越雙白線、未繫安全帶,林口A交流道,國道1號南向40.5 公里,25.065853,121.372111,南往北,國道公路警一隊
+3,高解析度攝影鏡頭,交流道區重點違規錄影,跨越槽化線、跨越雙白線,楊梅交流道,國道1號南向70.5公里,24.9015321,121.1546553,北往南,國道公路警一隊
+"""
+
+
+def test_100855_without_township_and_limit_columns():
+    cameras, unresolved, _ = parse_100855(CSV_100855_2026_11, "2026-12-16")
+    old, _, _ = parse_100855(CSV_100855, "2026-12-16")
+    assert not unresolved and len(cameras) == 2
+    assert cameras[0] == old[0]
+    assert cameras[1].description == "國道1號南向70.5公里" and cameras[1].bearing == 180.0
+
+
+def test_100855_still_requires_place_and_coordinates():
+    broken = CSV_100855_2026_11.replace("座標緯度", "lat")
+    with pytest.raises(SchemaError):
+        parse_100855(broken, "2026-12-16")
+
+
 CSV_164507 = """seqno,cityname,regionname,location,deptnm,branchnm,item,latitude,longitude,direct
 1,新北市,八里區,八里區商港一路與商港路(往八里),新北市政府警察局,蘆洲分局,禁行大貨車,25.146701,121.394841," "
 4,新北市,八里區,八里區賢三街與埤頭一街、二街(賢三街雙向),新北市政府警察局,蘆洲分局,禁行大貨車,25.157011,121.415049,雙向
@@ -629,3 +650,51 @@ def test_53645_tainan_rows_resolve_through_the_curated_geocode_table():
     ]
     assert cameras[1].description == "永康區 中華路與中央路口"  # items bracket stripped, district prefixed
     assert {c.city for c in cameras} == {"臺南市"} and {c.source for c in cameras} == {SOURCE_53645}
+
+
+def test_53645_header_wrapped_inside_its_cell():
+    # 2026-11 edition, header verbatim: a Seq column and 拍攝行向 broken over two lines.
+    from twsp_pipeline.parse import parse_53645
+
+    text = 'Seq,編號,轄區分局,行政區,設置位置,"拍攝\n行向",速限\r\n7,7,新營分局,新營區,長榮路一段與東泰路口,西向,60\r\n'
+    cameras, unresolved, _ = parse_53645(text, "2026-12-16", geocodes={"長榮路一段與東泰路口": ("23.3094", "120.3060")})
+    assert not unresolved
+    assert [(c.speed_limit, c.bearing, c.description) for c in cameras] == [(60, 270.0, "新營區 長榮路一段與東泰路口")]
+
+
+# 2026-11 editions, rows verbatim: items brackets gone, district sometimes glued
+# to the place, numbered padding rows at the end of the sheet.
+CSV_139129 = (
+    'Seq,編號,轄區分局,行政區,設置位置,"拍攝\n行向",速限\r\n'
+    "40,40,第二分局,中西區,中西區中華西路與府前路口,北向,60\r\n"
+    "45,45,第二分局,中西區,中西區中成路與慈音街路口,多向,50\r\n"
+    "69,69,第五分局,北區,小東路(成大醫院門診大樓前公車停靠站周邊),多向,50\r\n"
+    "77,,,,,,\r\n"
+)
+
+
+def test_139129_tainan_tech_rows_match_the_table_across_wording_changes():
+    from twsp_pipeline.parse import SOURCE_139129, parse_139129
+
+    table = {
+        "中華西路與府前路口【闖紅燈、超速等】": ("22.9873", "120.1884"),
+        "中成路與慈音街路口【行經閃紅號誌路口未停車再開等】": ("22.9896", "120.1984"),
+    }
+    cameras, unresolved, stats = parse_139129(CSV_139129, "2026-12-16", geocodes=table)
+    assert [(c.type, c.bearing, c.speed_limit, c.description) for c in cameras] == [
+        ("tech", 0.0, 60, "中西區中華西路與府前路口"),
+        ("tech", None, 50, "中西區中成路與慈音街路口"),
+    ]
+    assert {c.source for c in cameras} == {SOURCE_139129}
+    # the bus-stop parking system has no table entry: reported, never dropped silently
+    assert len(unresolved) == 1 and stats["139129_geocode_missing"] == 1
+    assert stats["139129_blank_rows"] == 1
+
+
+def test_tainan_loose_match_never_guesses_between_two_places():
+    from twsp_pipeline.parse import parse_53645
+
+    table = {"台1線與中山路口【超速】": ("23.0", "120.2"), "臺1線與中山路口【闖紅燈】": ("23.1", "120.3")}
+    text = "編號,行政區,設置位置,拍攝行向,速限\n1,永康區,臺1線與中山路口,北向,50\n"
+    cameras, unresolved, _ = parse_53645(text, "2026-12-16", geocodes=table)
+    assert not cameras and len(unresolved) == 1

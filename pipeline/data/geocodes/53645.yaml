@@ -926,3 +926,39 @@ geocodes:
     lon: 120.285706
     method: manual
     note: "善化區; the national list has the same pole as 臺19甲線21.3公里處 (0.2 km labelling difference) — reused so the row dedupes onto it"
+  # 2026-11 edition: the same cameras under reworded 設置位置 texts.
+  - place: "臺61快速公路302.3公里處"
+    lat: 23.119587
+    lon: 120.087410
+    method: 7320-twin
+    note: "2026-11 wording of: 臺61線快速公路302.3公里處"
+  - place: "臺84快速公路16.3公里處"
+    lat: 23.211996
+    lon: 120.251076
+    method: 7320-twin
+    note: "2026-11 wording of: 臺84線快速公路16.3公里處"
+  - place: "臺84快速公路10.2公里處"
+    lat: 23.231804
+    lon: 120.217780
+    method: 7320-twin
+    note: "2026-11 wording of: 臺84線快速公路10.2公里處"
+  - place: "高速一街二段與永二街245巷26弄路口"
+    lat: 23.015137
+    lon: 120.250570
+    method: 7320-twin
+    note: "2026-11 wording of: 近高速一街二段與永二街245巷26弄路口"
+  - place: "近安北路與州安一街路口"
+    lat: 22.996902
+    lon: 120.145996
+    method: 7320-twin
+    note: "2026-11 wording of: 近安北路與洲安一街路口"
+  - place: "市道173線紀安國小前路口"
+    lat: 23.151213
+    lon: 120.238106
+    method: 7320-twin
+    note: "2026-11 wording of: 市道173線紀安國小前"
+  - place: "臺19甲線21.3公里處"
+    lat: 23.154694
+    lon: 120.285706
+    method: manual
+    note: "2026-11 wording of: 臺19甲線21.5公里處 (the city now uses the national list's 21.3 km label for the same pole)"
