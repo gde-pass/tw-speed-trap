@@ -22,6 +22,18 @@ def test_loads_only_requested_source_and_preserves_last_seen(tmp_path):
     assert previous[0].speed_limit == 100 and previous[0].bearing == 180.0
 
 
+def test_restored_rows_carry_the_source_tag_again(tmp_path):
+    # Dedupe compares tags: a 國道 row restored with its corrected 264° would
+    # no longer match the national twin that still says 180°.
+    db = tmp_path / "cameras.db"
+    corrected, both = cams()
+    corrected.bearing, corrected.tag_bearing = 264.0, 180.0
+    both.bearing, both.tag_bearing = None, 0.0
+    write_sqlite([corrected, both], db, "2026-12-25")
+    assert [c.bearing for c in load_previous_snapshot(db, "gov.tw:13940")] == [180.0]
+    assert [c.bearing for c in load_previous_snapshot(db, "gov.tw:7320")] == [0.0]
+
+
 def test_missing_db_returns_none(tmp_path):
     assert load_previous_snapshot(tmp_path / "absent.db", "gov.tw:13940") is None
 

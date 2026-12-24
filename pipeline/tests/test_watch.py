@@ -53,3 +53,34 @@ def test_title_search_merges_hits_the_export_never_lists(monkeypatch):
     monkeypatch.setattr(watch, "_get_json", fake_get_json)
     keywords = re.compile(r"科技執法|測速|闖紅燈|科學儀器執法|違規照相|區間平均速率")
     assert watch.title_search_matches(keywords) == {"128438": "宜蘭縣政府警察局固定式科學儀器執法設備設置地點一覽表"}
+
+
+def test_only_sources_changed_after_our_copy_are_reported():
+    modified = {"176549": "2026-10-29 10:00:00", "178144": "2026-09-07 09:00:00", "7320": "2026-12-24 15:08:18"}
+    refreshed = {"176549": "2026-10-07T20:03", "178144": "2026-10-07T20:03", "7320": "2026-12-24T07:30"}
+    assert watch.outdated_copies(modified, refreshed) == {
+        "176549": "changed 2026-10-29, our copy is from 2026-10-07"
+    }
+    report, findings = build_report({}, {}, {}, watch.outdated_copies(modified, refreshed))
+    assert findings and "176549" in report
+
+
+def test_an_unreachable_portal_is_not_a_moved_file(monkeypatch):
+    def unreachable(url):
+        raise watch.FetchError("connect timeout")
+
+    def moved(url):
+        raise watch.FetchError("404 Client Error", 404)
+
+    monkeypatch.setattr(watch, "_get", unreachable)
+    assert not watch.direct_resource_moved("https://opendata.e-land.gov.tw/x.csv")
+    monkeypatch.setattr(watch, "_get", moved)
+    assert watch.direct_resource_moved("https://opendata.e-land.gov.tw/x.csv")
+
+
+def test_empty_coordinate_columns_are_not_coordinates(monkeypatch):
+    monkeypatch.setattr(watch, "resolve_csv_url", lambda i: "https://x.tw/a.csv")
+    monkeypatch.setattr(watch, "download", lambda url: "地點,經度,緯度\n甲路,,\n乙路,,\n".encode())
+    assert watch.publishes_coordinates(170672) is False
+    monkeypatch.setattr(watch, "download", lambda url: "地點,經度,緯度\n甲路,120.6,24.1\n".encode())
+    assert watch.publishes_coordinates(170672) is True

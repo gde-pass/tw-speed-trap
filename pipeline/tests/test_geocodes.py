@@ -23,5 +23,5 @@ def test_tainan_geocode_entries_name_their_method():
 
     payload = yaml.safe_load(Path(GEOCODES_53645).read_text(encoding="utf-8"))
     methods = {entry["method"] for entry in payload["geocodes"]}
-    assert methods <= {"osm-junction", "7320-twin", "manual"}
+    assert methods <= {"osm-junction", "7320-twin", "linear-ref", "manual"}
     assert all(entry.get("note") for entry in payload["geocodes"])

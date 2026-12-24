@@ -1,4 +1,5 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
 from twsp_pipeline.model import Camera
@@ -83,3 +84,30 @@ def test_suppress_section_hint_points_uses_corridor_not_endpoints():
     assert [c.id for c in kept] == ["b", "c", "d"]
     assert sum(dropped.values()) == 1
     assert any("中興路口" in k for k in dropped)
+
+
+def _endpoint(section, role, lat, lon):
+    return Camera(id=f"sec-{section}-{role}", lat=lat, lon=lon, type="section", speed_limit=70, bearing=None,
+                  city="宜蘭縣", description="觀音隧道", source="curated:sections.yaml", last_seen="2026-12-25",
+                  section_id=section, section_role=role)
+
+
+def test_a_two_way_zone_curated_one_way_is_reported():
+    hint = Camera(id="h", lat=24.433311, lon=121.77481, type="fixed", speed_limit=70, bearing=None, city="宜蘭縣",
+                  description="台9線129k+404m至136k+883m(觀音隧道)", source="gov.tw:7320", last_seen="2026-12-25",
+                  explicit_both=True)
+    south = [_endpoint("sb", "start", 24.436071, 121.774289), _endpoint("sb", "end", 24.36825, 121.779618)]
+    north = [_endpoint("nb", "start", 24.368147, 121.780031), _endpoint("nb", "end", 24.436143, 121.774635)]
+    kept, dropped = suppress_section_hint_points([hint], south, "gov.tw:7320")
+    assert not kept and any(k.startswith("section_curated_one_way_only") for k in dropped)
+    kept, dropped = suppress_section_hint_points([hint], south + north, "gov.tw:7320")
+    assert not kept and not any(k.startswith("section_curated_one_way_only") for k in dropped)
+
+
+def test_every_shipped_section_is_complete():
+    shipped = Path(__file__).resolve().parents[1] / "data/sections.yaml"
+    sections, cameras = load_sections(shipped, "2026-12-25")
+    ids = [s.id for s in sections]
+    assert len(ids) == len(set(ids)) >= 45
+    assert {"guanyin-tunnel-nb", "gufeng-nb"} <= set(ids)
+    assert all(cam.bearing is not None for cam in cameras)

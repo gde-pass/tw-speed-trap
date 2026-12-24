@@ -16,6 +16,7 @@ import argparse
 import csv
 import io
 import re
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -83,37 +84,67 @@ def new_datasets(matches: dict[str, str], baseline: dict) -> dict[str, str]:
     return {i: title for i, title in sorted(matches.items(), key=sort_key) if i not in known}
 
 
-def dataset_listed(dataset_id: int) -> bool:
+def dataset_info(dataset_id: int) -> dict | None:
+    """The catalog entry, or None when the dataset is gone."""
     try:
-        return bool(_get_json(DATASET_API.format(dataset_id=dataset_id)).get("success"))
+        payload = _get_json(DATASET_API.format(dataset_id=dataset_id))
     except FetchError:
-        return False
+        return None
+    return (payload.get("result") or {}) if payload.get("success") else None
 
 
-def direct_resource_answers(url: str) -> bool:
-    """County-portal CSVs we fetch by URL (baseline `direct`): a URL that stops
-    answering means the weekly build rides its snapshot for that source."""
+def direct_resource_moved(url: str) -> bool:
+    """County-portal CSVs we fetch by URL (baseline `direct`): True when the
+    portal answers that the file is no longer there. A portal that cannot be
+    reached at all says nothing — 宜蘭's drops every GitHub runner, and was
+    reported as gone month after month."""
     try:
-        return bool(_get(url))
-    except FetchError:
-        return False
+        return not _get(url)
+    except FetchError as e:
+        return e.status in (404, 410)
 
 
-def coordinate_header(dataset_id: int) -> bool | None:
-    """True if the dataset's CSV header now names coordinates; None when the
-    dataset could not be fetched."""
+def publishes_coordinates(dataset_id: int) -> bool | None:
+    """True if the dataset's CSV now holds coordinates — values, not just the
+    column names (臺中 170672 has had empty 經度/緯度 columns for years); None
+    when it could not be fetched."""
     try:
         payloads = extract_csv_payloads(download(resolve_csv_url(dataset_id)))
-        header = decode_bytes(payloads[0]).lstrip("\ufeff").splitlines()[0]
+        reader = csv.DictReader(io.StringIO(decode_bytes(payloads[0]).lstrip("\ufeff")))
     except (FetchError, IndexError):
         return None
-    return bool(COORD_COLUMNS.search(header))
+    columns = [name for name in reader.fieldnames or [] if name and COORD_COLUMNS.search(name)]
+    return any(re.search(r"\d{2}", row.get(name) or "") for row in reader for name in columns)
+
+
+def last_refreshed(db_path: Path) -> dict[str, str]:
+    """dataset id → when our copy of it was last downloaded."""
+    if not db_path.exists():
+        return {}
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute("SELECT source, max(last_seen) FROM cameras WHERE source LIKE 'gov.tw:%' GROUP BY source")
+        return {source.split(":", 1)[1]: seen for source, seen in rows}
+    finally:
+        conn.close()
+
+
+def outdated_copies(modified: dict[str, str], refreshed: dict[str, str]) -> dict[str, str]:
+    """dataset id → note, for sources whose publisher changed the list after
+    our last download. Both are ISO, so the dates compare as text; the same
+    day counts as fresh (the catalog's clock is Taiwan's, ours is UTC)."""
+    return {
+        i: f"changed {when[:10]}, our copy is from {refreshed[i][:10]}"
+        for i, when in modified.items()
+        if i in refreshed and when[:10] > refreshed[i][:10]
+    }
 
 
 def build_report(
     fresh: dict[str, str],
     delisted: dict[int | str, str],
     gained_coords: dict[int, str],
+    outdated: dict[str, str] | None = None,
 ) -> tuple[str, bool]:
     lines = ["# Dataset watch report", ""]
     if fresh:
@@ -128,7 +159,16 @@ def build_report(
         lines += ["## Skipped datasets that now publish coordinates (re-evaluate for import)", ""]
         lines += [f"- [{i}](https://data.gov.tw/dataset/{i}) {title}" for i, title in gained_coords.items()]
         lines.append("")
-    findings = bool(fresh or delisted or gained_coords)
+    if outdated:
+        lines += [
+            "## Our copy is older than the published list",
+            "",
+            "These hosts do not answer GitHub runners. Run `build-db` from a Taiwanese network and commit the result.",
+            "",
+        ]
+        lines += [f"- [{i}](https://data.gov.tw/dataset/{i}) {note}" for i, note in outdated.items()]
+        lines.append("")
+    findings = bool(fresh or delisted or gained_coords or outdated)
     if not findings:
         lines += ["Nothing new upstream.", ""]
     lines.append(FINDINGS_SENTINEL if findings else OK_SENTINEL)
@@ -142,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--catalog", type=Path, default=None, help="local catalog export CSV (skips the ~70 MB download)"
+    )
+    parser.add_argument(
+        "--db", type=Path, default=Path("app/src/main/assets/cameras.db"), help="shipped database, for the age of our copies"
     )
     args = parser.parse_args(argv)
 
@@ -159,17 +202,20 @@ def main(argv: list[str] | None = None) -> int:
     print(f"catalog: {len(matches)} keyword-matching datasets", file=sys.stderr)
 
     fresh = new_datasets(matches, baseline)
-    delisted = {i: title for i, title in baseline.get("used", {}).items() if not dataset_listed(i)}
+    entries = {i: dataset_info(i) for i in baseline.get("used", {})}
+    delisted = {i: title for i, title in baseline.get("used", {}).items() if entries[i] is None}
     for key, url in (baseline.get("direct") or {}).items():
-        if not direct_resource_answers(url):
+        if direct_resource_moved(url):
             delisted[key] = url
     gained_coords = {
         i: title
         for i, title in baseline.get("waiting_for_coordinates", {}).items()
-        if coordinate_header(i) is True
+        if publishes_coordinates(i) is True
     }
+    modified = {str(i): str(entry.get("modifiedDate") or "") for i, entry in entries.items() if entry}
+    outdated = outdated_copies(modified, last_refreshed(args.db))
 
-    report, _ = build_report(fresh, delisted, gained_coords)
+    report, _ = build_report(fresh, delisted, gained_coords, outdated)
     print(report)
     return 0
 

@@ -15,8 +15,8 @@ used:
   156415: 澎湖縣固定測速照相設置地點表
   172905: 彰化縣警察局固定式科技執法設備設置地點
   172940: 澎湖縣科技執法地點
-  178085: 1150715雲林縣警察局固定式測速照相設備設置地點一覽表
-  178086: 1150715雲林縣警察局科技執法設備設置地點一覽表
+  178358: 1150817雲林縣警察局固定式測速照相設備設置地點一覽表
+  178357: 1150817雲林縣警察局科技執法設備設置地點一覽表
   178159: 基隆市科技執法取締地點
   176549: 高雄市115年「固定式違規照相科技執法設備」設置地點一覽表
   176555: 高雄市115年不停讓行人科技執法監測系統設置地點
@@ -253,6 +253,6 @@ seen:
   177925: 1150706雲林縣警察局固定式測速照相設備設置地點一覽表
   178140: 嘉義縣警察局固定式科技執法設置地點  # host ws-tm.cyhg.gov.tw fails TLS (DH key too small) (2026-08)
   178143: 嘉義縣警察局固定式測速照相設置地點  # host ws-tm.cyhg.gov.tw fails TLS (DH key too small) (2026-08)
-  178357: 1150817雲林縣警察局科技執法設備設置地點一覽表  # 1150817 edition of 178086: same coverage, Address/direct/limit headers with lon/lat swapped — swap in when the parser gains the variant (2026-09)
-  178358: 1150817雲林縣警察局固定式測速照相設備設置地點一覽表  # 1150817 edition of 178085: same coverage, Address/direct/limit headers with lon/lat swapped — swap in when the parser gains the variant (2026-09)
+  178085: 1150715雲林縣警察局固定式測速照相設備設置地點一覽表  # superseded by 178358, which adds 3 poles and moves 台78線13k by 9.5 km (2026-12)
+  178086: 1150715雲林縣警察局科技執法設備設置地點一覽表  # superseded by 178357, same 22 rows (2026-12)
   178424: 臺東縣警察局115年「固定式取締違規照相桿暨科技執法偵測」設置地點公告115.8.1  # the 'CSV' resource is a scanned PDF and the download field lists four URLs (2026-09)

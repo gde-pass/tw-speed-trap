@@ -131,13 +131,24 @@ sections:
   # ── 蘇花改 tunnels, southbound rows from 7320. Portal-to-portal; walked
   # bore lengths within 6.3% / 11.8% of the rows' km spans (the enforced
   # gantries may sit slightly inside; self-consistent portal pair is used).
+  # 2026-12: each direction has its own bore (OSM 300882917 / 395300501, and
+  # 300882270 / 395300502 for 谷風); 宜蘭's list confirms both are enforced, and
+  # until then only the southbound pair was curated.
   - id: guanyin-tunnel-sb
     name: 台9 觀音隧道 南向
     city: 宜蘭縣
     speed_limit_kmh: 70
+    length_m: 7929
+    entry: { lat: 24.436071, lon: 121.774289, bearing_deg: 176 }
+    exit: { lat: 24.368250, lon: 121.779618, bearing_deg: 176 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: guanyin-tunnel-nb
+    name: 台9 觀音隧道 北向
+    city: 宜蘭縣
+    speed_limit_kmh: 70
     length_m: 7949
-    entry: { lat: 24.436143, lon: 121.774635, bearing_deg: 176 }
-    exit: { lat: 24.368147, lon: 121.780031, bearing_deg: 176 }
+    entry: { lat: 24.368147, lon: 121.780031, bearing_deg: 356 }
+    exit: { lat: 24.436143, lon: 121.774635, bearing_deg: 356 }
     source: "https://data.gov.tw/dataset/7320"
   - id: gufeng-sb
     name: 台9 谷風隧道 南向
@@ -146,6 +157,14 @@ sections:
     length_m: 4656
     entry: { lat: 24.367757, lon: 121.779387, bearing_deg: 199 }
     exit: { lat: 24.329544, lon: 121.765063, bearing_deg: 199 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: gufeng-nb
+    name: 台9 谷風隧道 北向
+    city: 宜蘭縣
+    speed_limit_kmh: 70
+    length_m: 4579
+    entry: { lat: 24.330066, lon: 121.765354, bearing_deg: 19 }
+    exit: { lat: 24.367593, lon: 121.779758, bearing_deg: 19 }
     source: "https://data.gov.tw/dataset/7320"
 
   # ── 台9戊 壽卡–森永 (7320, paired rows give both gantries). Road walk
@@ -185,14 +204,15 @@ sections:
     exit: { lat: 23.007769, lon: 121.323524, bearing_deg: 6 }
     source: "https://data.gov.tw/dataset/7320"
 
-  # ── 金門大橋 (7320, paired rows give both gantries). Walked bridge length
-  # 5440 m — the gantries span the whole 5.4 km bridge, wider than the
-  # 0.4K–5.1K labels. Bridge arcs gently; straight-line bearings used.
+  # ── 金門大橋 (7320, paired rows give both gantries). 4244 m of road between
+  # the two points (OSM; the whole bridge is 4683 m). Until 2026-12 this said
+  # 5440 m, and a true 60 km/h was announced as "average 77, slow down".
+  # Bridge arcs gently; straight-line bearings used.
   - id: kinmen-bridge-eb
     name: 金門大橋 東向 (烈嶼→金寧)
     city: 金門縣
     speed_limit_kmh: 60
-    length_m: 5440
+    length_m: 4244
     entry: { lat: 24.446750, lon: 118.262360, bearing_deg: 82 }
     exit: { lat: 24.452068, lon: 118.303474, bearing_deg: 82 }
     source: "https://data.gov.tw/dataset/7320"
@@ -200,7 +220,7 @@ sections:
     name: 金門大橋 西向 (金寧→烈嶼)
     city: 金門縣
     speed_limit_kmh: 60
-    length_m: 5440
+    length_m: 4244
     entry: { lat: 24.452068, lon: 118.303474, bearing_deg: 262 }
     exit: { lat: 24.446750, lon: 118.262360, bearing_deg: 262 }
     source: "https://data.gov.tw/dataset/7320"

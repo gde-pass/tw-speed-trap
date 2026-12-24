@@ -21,9 +21,20 @@ class Camera:
     last_seen: str  # ISO date of the pipeline run that last saw this point
     section_id: str | None = None
     section_role: str | None = None  # "start" | "end"
+    # The compass tag the source published, kept when `bearing` no longer is
+    # that tag: corrected against the road (road_bearing.py) or widened to
+    # both directions by a twin (dedupe.py). A source restored from the
+    # previous snapshot gets its tag back before it is compared again.
+    tag_bearing: float | None = None
+    # The source says in so many words that both directions are enforced
+    # (雙向), as opposed to a null bearing that only means "unknown".
+    # In-memory only: dedupe needs it, the artifacts do not.
+    explicit_both: bool = False
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        del data["explicit_both"]
+        return data
 
 
 @dataclass

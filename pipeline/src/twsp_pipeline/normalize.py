@@ -23,6 +23,10 @@ _DIR_BEARING = {
 
 _BOTH_MARKERS = ("雙", "双")
 
+# 「南向北(超速闖紅燈)」: a note that names no direction must not hide the one
+# before it. 「往北方向」 is 「往北」.
+_NOTE = re.compile(r"[（(][^（()）東西南北雙双]*[)）]")
+
 _FROM_TO = re.compile(r"([東西南北]{1,2})[向往]([東西南北]{1,2})")
 _TOWARDS = re.compile(r"[往向]([東西南北]{1,2})")
 _BARE = re.compile(r"([東西南北]{1,2})[向行]?")
@@ -32,7 +36,7 @@ def parse_bearing(text: str | None) -> float | None:
     """None means 'alert in both directions' — the fail-safe default."""
     if not text:
         return None
-    t = re.sub(r"[\s()（）,，、/]", "", text)
+    t = re.sub(r"[\s()（）,，、/]", "", _NOTE.sub("", text)).removesuffix("方向")
     if not t:
         return None
     if any(marker in t for marker in _BOTH_MARKERS):
@@ -50,10 +54,40 @@ def parse_bearing(text: str | None) -> float | None:
     return None
 
 
+_FROM_TO_ANY = re.compile(r"([東西南北])[向往]([東西南北])")
+_AXIS_ONLY = re.compile(r"(?:南北|北南|東西|西東)向?")
+
+
+def states_both_directions(text: str | None) -> bool:
+    """True when the source says both directions are enforced (雙向, 全向,
+    東西南北, 南北向, 北向南、南向北). A blank or unreadable direction is not
+    such a statement: its null bearing means "unknown"."""
+    if not text:
+        return False
+    t = re.sub(r"[\s()（）,，、/]", "", text)
+    if any(marker in t for marker in (*_BOTH_MARKERS, "全向", "多向", "四向", "東西南北")):
+        return True
+    if _AXIS_ONLY.fullmatch(t):
+        return True
+    return len({m.group(1) for m in _FROM_TO_ANY.finditer(t)}) > 1
+
+
+# 「快車道60\n機慢車道40」, 「台74甲線3.4公里(慢車道速限40公里/小時)」: scooters are
+# held to the slow lane, so its limit is the one worth announcing.
+_SLOW_LANE = re.compile(r"慢車道(?:速限)?\s*(\d{2,3})")
+
+
+def slow_lane_limit(text: str | None) -> int | None:
+    m = _SLOW_LANE.search(text or "")
+    return parse_limit(m.group(1)) if m else None
+
+
 def parse_limit(text: str | None) -> int | None:
     if not text:
         return None
     t = str(text).strip()
+    if "慢車道" in t:
+        return slow_lane_limit(t)
     if not t.isdigit():
         return None
     value = int(t)

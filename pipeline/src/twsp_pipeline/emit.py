@@ -18,12 +18,17 @@ SCHEMA_VERSION = 1
 DB_DOWNLOAD_URL = "https://github.com/gde-pass/tw-speed-trap/releases/download/data/cameras.db"
 
 
-def content_hash(cameras: list[Camera]) -> str:
-    """Hash of the actual camera data, independent of run date."""
-    canonical = [
-        {k: v for k, v in cam.to_dict().items() if k != "last_seen"}
-        for cam in sorted(cameras, key=lambda c: c.id)
-    ]
+def content_hash(cameras: list[Camera], sections: list | None = None) -> str:
+    """Hash of everything a rider can notice, independent of run date. It
+    gates publishing, so the sections table counts too: a corrected section
+    length lives nowhere else, and without it the fix was never published."""
+    canonical = {
+        "cameras": [
+            {k: v for k, v in cam.to_dict().items() if k != "last_seen"}
+            for cam in sorted(cameras, key=lambda c: c.id)
+        ],
+        "sections": [[s.id, s.speed_limit_kmh, s.length_m] for s in sorted(sections or [], key=lambda s: s.id)],
+    }
     payload = json.dumps(canonical, ensure_ascii=False, sort_keys=True).encode()
     return hashlib.sha256(payload).hexdigest()
 
@@ -40,6 +45,8 @@ def write_geojson(cameras: list[Camera], path: Path) -> None:
     features = []
     for cam in sorted(cameras, key=lambda c: c.id):
         props = {k: v for k, v in cam.to_dict().items() if k not in ("lat", "lon")}
+        if props["tag_bearing"] is None:
+            del props["tag_bearing"]  # only corrected rows carry one
         features.append(
             {
                 "type": "Feature",
@@ -55,6 +62,8 @@ def write_geojson(cameras: list[Camera], path: Path) -> None:
 
 
 def write_sqlite(cameras: list[Camera], path: Path, data_version: str, sections: list | None = None) -> None:
+    """The app reads the whole table once at start-up and builds its own grid,
+    so there is no spatial index here: it was a fifth of the download."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
     conn = sqlite3.connect(path)
@@ -74,22 +83,22 @@ def write_sqlite(cameras: list[Camera], path: Path, data_version: str, sections:
                 source TEXT NOT NULL,
                 last_seen TEXT NOT NULL,
                 section_id TEXT,
-                section_role TEXT
+                section_role TEXT,
+                tag_bearing REAL
             );
             CREATE TABLE sections (
                 id TEXT PRIMARY KEY,
                 speed_limit INTEGER NOT NULL,
                 length_m REAL NOT NULL
             );
-            CREATE INDEX idx_cameras_latlon ON cameras(lat, lon);
             """
         )
         conn.executemany(
             """
             INSERT INTO cameras (id, lat, lon, type, speed_limit, bearing, city,
-                                 description, source, last_seen, section_id, section_role)
+                                 description, source, last_seen, section_id, section_role, tag_bearing)
             VALUES (:id, :lat, :lon, :type, :speed_limit, :bearing, :city,
-                    :description, :source, :last_seen, :section_id, :section_role)
+                    :description, :source, :last_seen, :section_id, :section_role, :tag_bearing)
             """,
             [cam.to_dict() for cam in sorted(cameras, key=lambda c: c.id)],
         )
@@ -100,7 +109,7 @@ def write_sqlite(cameras: list[Camera], path: Path, data_version: str, sections:
         meta = {
             "schema_version": str(SCHEMA_VERSION),
             "data_version": data_version,
-            "content_hash": content_hash(cameras),
+            "content_hash": content_hash(cameras, sections),
             "count": str(len(cameras)),
         }
         conn.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", sorted(meta.items()))
@@ -110,13 +119,15 @@ def write_sqlite(cameras: list[Camera], path: Path, data_version: str, sections:
         conn.close()
 
 
-def write_manifest(cameras: list[Camera], db_path: Path, manifest_path: Path, data_version: str) -> dict:
+def write_manifest(
+    cameras: list[Camera], db_path: Path, manifest_path: Path, data_version: str, sections: list | None = None
+) -> dict:
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "data_version": data_version,
         "count": len(cameras),
         "sha256": file_sha256(db_path),
-        "content_hash": content_hash(cameras),
+        "content_hash": content_hash(cameras, sections),
         "url": DB_DOWNLOAD_URL,
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)

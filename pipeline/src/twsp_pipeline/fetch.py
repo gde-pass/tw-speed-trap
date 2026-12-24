@@ -9,9 +9,11 @@ import io
 import json
 import re
 import ssl
+import threading
 import time
 import urllib.parse
 import zipfile
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +24,9 @@ import requests.adapters
 DATASET_API = "https://data.gov.tw/api/v2/rest/dataset/{dataset_id}"
 USER_AGENT = "tw-speed-trap-pipeline/0.1 (+https://github.com/gde-pass/tw-speed-trap)"
 TIMEOUT_S = 60
+# A host in Taiwan answers a SYN in 0.3 s from anywhere; one that has not after
+# this long drops the traffic (most county hosts do that to foreign addresses).
+CONNECT_TIMEOUT_S = 20
 # Wall clock per request. TIMEOUT_S only bounds the gap between bytes, so a
 # host that drip-feeds a byte a minute never trips it (2026-09: odws.hccg.gov.tw
 # and ws.yunlin.gov.tw each held one request open for about an hour). Sized
@@ -29,12 +34,24 @@ TIMEOUT_S = 60
 DEADLINE_S = 120
 _CHUNK_BYTES = 64 * 1024
 RETRIES = 3
+# Time one host may waste on failed attempts before the rest of the run skips
+# it. Hosts die in more ways than a connect timeout: newdatacenter.taichung
+# accepts and never answers (read timeout), and a dual-stack host whose IPv4
+# times out surfaces as "network unreachable" from its IPv6 address. Each was
+# retried 6 x 60 s per dataset, which took the weekly job from 13 to 28 of its
+# 30 allowed minutes in 2026-12.
+HOST_BUDGET_S = 90
 MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
 MAX_ZIP_MEMBER_BYTES = 100 * 1024 * 1024
 
 
 class FetchError(RuntimeError):
-    pass
+    """`status` is the HTTP status when the host did answer: 404 means the
+    resource moved, no status that the host cannot be reached from here."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 class _DeadlineExceeded(Exception):
@@ -51,13 +68,16 @@ class _DeadlineExceeded(Exception):
 # Every *.pem in certs/ is an intermediate some .gov.tw host omits (the header
 # of each file names the host and the chain verification); the leaf's AIA
 # CA-Issuers URL is where a new one comes from when a host renews under a
-# different sub-CA (odws.hccg.gov.tw did in 2026-10).
+# different sub-CA (odws.hccg.gov.tw did in 2026-10, ws.kinmen.gov.tw in
+# 2026-12). Those URLs are plain http: what makes a file trustworthy is that it
+# chains to a certifi root, so OpenSSL must insist on that — Python 3.13 turns
+# on partial chains, which would accept any bundled file as a root of its own.
 _EXTRA_CA_DIR = Path(__file__).with_name("certs")
 
 
 def _ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context(cafile=certifi.where())
-    ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    ctx.verify_flags &= ~(ssl.VERIFY_X509_STRICT | ssl.VERIFY_X509_PARTIAL_CHAIN)
     for bundle in sorted(_EXTRA_CA_DIR.glob("*.pem")):
         ctx.load_verify_locations(cafile=str(bundle))
     return ctx
@@ -89,11 +109,23 @@ BROWSER_UA = (
 )
 
 
-# Hosts that hit a connect timeout this run. Some municipal file hosts
+# Hosts written off for the rest of this run. Some municipal file hosts
 # (data.kcg.gov.tw) silently drop GitHub-runner traffic; without this, six
 # datasets on one dead host would each burn RETRIES × 2 × TIMEOUT_S before
 # their snapshot fallback kicks in.
 _timed_out_hosts: set[str] = set()
+_wasted_s: dict[str, float] = defaultdict(float)
+
+# Datasets are fetched in parallel, but never two requests at once to one
+# host: polite, and the second dataset of a dead host then finds it written
+# off instead of waiting for its own timeout.
+_host_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+_host_locks_guard = threading.Lock()
+
+
+def _host_lock(host: str) -> threading.Lock:
+    with _host_locks_guard:
+        return _host_locks[host]
 
 # One transient timeout against the dataset API itself must never write off
 # every remaining dataset (and, in dataset-watch, must never make all used
@@ -124,6 +156,11 @@ def _get(url: str) -> bytes:
     """GET body with retries, a browser-identity fallback, per-host fast-fail
     and a per-request wall-clock deadline."""
     host = urllib.parse.urlsplit(url).hostname or ""
+    with _host_lock(host):
+        return _get_from(host, url)
+
+
+def _get_from(host: str, url: str) -> bytes:
     if host in _timed_out_hosts:
         raise FetchError(f"skipping {url}: {host} already timed out this run")
     last_error: Exception | None = None
@@ -134,7 +171,8 @@ def _get(url: str) -> bytes:
         ):
             started = time.monotonic()
             try:
-                with _session.get(url, headers=headers, timeout=TIMEOUT_S, stream=True) as resp:
+                timeout = (CONNECT_TIMEOUT_S, TIMEOUT_S)
+                with _session.get(url, headers=headers, timeout=timeout, stream=True) as resp:
                     resp.raise_for_status()
                     return _read_body(resp, url, started)
             except requests.exceptions.ConnectTimeout as e:
@@ -152,13 +190,24 @@ def _get(url: str) -> bytes:
                 raise  # size cap: the next attempt would be just as large
             except Exception as e:  # noqa: BLE001 - retry on any transport error
                 last_error = e
+                _wasted_s[host] += time.monotonic() - started
+                if _wasted_s[host] >= HOST_BUDGET_S and host not in _NEVER_BLACKLIST:
+                    _timed_out_hosts.add(host)
+                    raise FetchError(f"failed to fetch {url}: {e} (host written off)") from e
         if attempt < RETRIES - 1:
             time.sleep(2**attempt)
-    raise FetchError(f"failed to fetch {url}: {last_error}")
+    response = getattr(last_error, "response", None)
+    raise FetchError(f"failed to fetch {url}: {last_error}", getattr(response, "status_code", None))
 
 
 def _get_json(url: str) -> dict:
-    return json.loads(_get(url))
+    body = _get(url)
+    try:
+        return json.loads(body)
+    except ValueError as e:
+        # A maintenance page served with status 200 is an unreachable host,
+        # not a reason to lose the whole week's build.
+        raise FetchError(f"{url}: not JSON ({body[:60]!r})") from e
 
 
 def split_resource_urls(field: str) -> list[str]:
@@ -194,12 +243,37 @@ def resolve_csv_urls(dataset: "int | DirectDataset") -> list[str]:
     except (KeyError, TypeError) as e:
         # A shape change must stay a FetchError so the snapshot fallback applies.
         raise FetchError(f"dataset API response shape changed for {dataset_id}: {e!r}") from e
-    for dist in distributions:
-        if dist.get("resourceFormat", "").upper() == "CSV" and dist.get("resourceDownloadUrl"):
-            urls = split_resource_urls(dist["resourceDownloadUrl"])
-            if urls:
-                return urls
-    raise FetchError(f"no CSV resource found for dataset {dataset_id}")
+    candidates = [
+        (str(dist.get("resourceDescription") or ""), urls)
+        for dist in distributions
+        if (dist.get("resourceFormat") or "").upper() == "CSV"
+        and (urls := split_resource_urls(dist.get("resourceDownloadUrl") or ""))
+    ]
+    if not candidates:
+        raise FetchError(f"no CSV resource found for dataset {dataset_id}")
+    return _latest_edition(candidates)
+
+
+_EDITION = re.compile(r"第\s*([0-9]+|[一二三四五六七八九十])\s*次")
+_EDITION_NUMERALS = {n: i for i, n in enumerate("一二三四五六七八九十", start=1)}
+
+
+def _latest_edition(candidates: list[tuple[str, list[str]]]) -> list[str]:
+    """URLs of the resource to read when a dataset lists several CSVs.
+
+    高雄 publishes every announcement of the year side by side, in no order
+    (「…設置地點第1次公告」, 「第4次公告」, 「第3次公告」…): the highest number is the
+    list in force. Anything else keeps the first resource — the others are
+    statistics (臺北 130111) or the same file again (臺中 83881)."""
+
+    def edition(description: str) -> int | None:
+        m = _EDITION.search(description)
+        return None if m is None else _EDITION_NUMERALS.get(m[1]) or int(m[1])
+
+    numbered = [(number, urls) for text, urls in candidates if (number := edition(text)) is not None]
+    if len(numbered) == len(candidates):
+        return max(numbered, key=lambda c: c[0])[1]
+    return candidates[0][1]
 
 
 def resolve_csv_url(dataset: "int | DirectDataset") -> str:
@@ -217,7 +291,10 @@ def extract_csv_payloads(data: bytes) -> list[bytes]:
     if not data.startswith(b"PK\x03\x04"):
         return [data]
     payloads = []
-    zf = zipfile.ZipFile(io.BytesIO(data), metadata_encoding="cp437")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data), metadata_encoding="cp437")
+    except zipfile.BadZipFile as e:
+        raise FetchError(f"corrupt ZIP archive: {e}") from e
     for info in zf.infolist():
         name = info.filename
         if info.flag_bits & 0x800 == 0:  # not UTF-8 flagged: try CP950

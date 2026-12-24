@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from .model import Camera, Unresolved
-from .normalize import make_id, parse_bearing, parse_limit
+from .normalize import make_id, parse_bearing, parse_limit, slow_lane_limit, states_both_directions
 from .projection import CoordinateError, normalize_coords
 
 SOURCE_7320 = "gov.tw:7320"
@@ -29,8 +29,8 @@ SOURCE_176560 = "gov.tw:176560"
 SOURCE_176561 = "gov.tw:176561"
 SOURCE_177827 = "gov.tw:177827"
 SOURCE_172905 = "gov.tw:172905"
-SOURCE_178085 = "gov.tw:178085"
-SOURCE_178086 = "gov.tw:178086"
+SOURCE_178358 = "gov.tw:178358"
+SOURCE_178357 = "gov.tw:178357"
 SOURCE_178159 = "gov.tw:178159"
 SOURCE_156415 = "gov.tw:156415"
 SOURCE_172940 = "gov.tw:172940"
@@ -86,6 +86,14 @@ def _is_section(text: str) -> bool:
 _NON_MOVING = re.compile(r"違規.{0,8}停車|臨時停車|禁行(?:大貨車|聯結車|大型車|砂石車|貨車)|限制車種|車種(?:管制|限制)")
 
 
+def _enforcement_type(items: str) -> str:
+    """Speed-measuring rows stay `fixed` whatever else they enforce, so they
+    dedupe against their national 7320 twins and announce the limit."""
+    if "超速" in items or "測速" in items:
+        return "fixed"
+    return "red_light" if "闖紅燈" in items else "tech"
+
+
 def _only_non_moving(items: str) -> bool:
     parts = [p for p in re.split(r"[、，,/;；]", items) if p.strip()]
     return bool(parts) and all(_NON_MOVING.search(p) for p in parts)
@@ -105,9 +113,13 @@ def parse_7320(text: str, today: str) -> tuple[list[Camera], list[Unresolved], C
         if (row.get("Longitude") or "").strip() == "經度":
             stats["skipped_zh_header"] += 1
             continue
-        if _is_section((row.get("Address") or "")):
-            stats["skipped_section_row"] += 1
-            continue
+        # Average-speed rows are kept as points: sections.py removes the ones a
+        # curated zone replaces, and an uncurated zone (台62甲 3號隧道, limit 50)
+        # keeps at least this alert.
+        address = (row.get("Address") or "").strip()
+        if _is_section(address):
+            stats["zone_row_kept_as_point"] += 1
+        limits = [limit for limit in (parse_limit(row.get("limit")), slow_lane_limit(address)) if limit is not None]
         bearing = parse_bearing(row.get("direct"))
         if bearing is None and (row.get("direct") or "").strip():
             stats[f"bearing_both_or_unparsed:{row['direct'].strip()}"] += 1
@@ -122,12 +134,13 @@ def parse_7320(text: str, today: str) -> tuple[list[Camera], list[Unresolved], C
                 lat=lat,
                 lon=lon,
                 type="fixed",
-                speed_limit=parse_limit(row.get("limit")),
+                speed_limit=min(limits, default=None),
                 bearing=bearing,
                 city=(row.get("CityName") or "").strip(),
-                description=(row.get("Address") or "").strip(),
+                description=address,
                 source=SOURCE_7320,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get("direct")),
             )
         )
     return cameras, unresolved, stats
@@ -168,6 +181,7 @@ def parse_13940(text: str, today: str) -> tuple[list[Camera], list[Unresolved], 
                 description=description,
                 source=SOURCE_13940,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get("拍攝方向")),
             )
         )
     return cameras, unresolved, stats
@@ -253,6 +267,7 @@ def parse_130111(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
                 description=f"{road} {spot}".strip(),
                 source=SOURCE_130111,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get("拍攝方向")),
             )
         )
     return cameras, unresolved, stats
@@ -284,6 +299,9 @@ def parse_135957(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
         items = (row.get("取締項目") or "").strip()
         if _is_section(kind) or _is_section(items):
             stats["135957_sections_excluded"] += 1
+            continue
+        if _only_non_moving(items):
+            stats["135957_non_moving_skipped"] += 1
             continue
         cam_type = "red_light" if "闖紅燈" in items else "tech"
         try:
@@ -327,6 +345,9 @@ def parse_170673(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
         if _is_section(kind):
             stats["170673_sections_excluded"] += 1
             continue
+        if _only_non_moving(items):
+            stats["170673_non_moving_skipped"] += 1
+            continue
         cam_type = "red_light" if "闖紅燈" in items or "闖紅燈" in kind else "tech"
         try:
             lat, lon = normalize_coords(row.get("緯度"), row.get("經度"))
@@ -368,12 +389,7 @@ def parse_25935(text: str, today: str) -> tuple[list[Camera], list[Unresolved], 
         if _is_section(items):
             stats["25935_sections_excluded"] += 1
             continue
-        if "超速" in items or "測速" in items:
-            cam_type = "fixed"
-        elif "闖紅燈" in items:
-            cam_type = "red_light"
-        else:
-            cam_type = "tech"
+        cam_type = _enforcement_type(items)
         try:
             lat, lon = normalize_coords(row.get("座標緯度"), row.get("座標經度"))
         except CoordinateError as e:
@@ -398,6 +414,7 @@ def parse_25935(text: str, today: str) -> tuple[list[Camera], list[Unresolved], 
                 description=description,
                 source=SOURCE_25935,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get("拍攝方向")),
             )
         )
     return cameras, unresolved, stats
@@ -451,6 +468,7 @@ def parse_176549(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
                 description=description,
                 source=SOURCE_176549,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get("測照方向")),
             )
         )
     return cameras, unresolved, stats
@@ -472,7 +490,7 @@ def _parse_kaohsiung_tech(
         if _is_section(items):
             stats[f"{dataset_id}_sections_excluded"] += 1
             continue
-        cam_type = "red_light" if "闖紅燈" in items else "tech"
+        cam_type = _enforcement_type(items)
         try:
             lat, lon = normalize_coords(row.get("座標緯度"), row.get("座標經度"))
         except CoordinateError as e:
@@ -492,6 +510,7 @@ def _parse_kaohsiung_tech(
                 description=(row.get(place_col) or "").strip(),
                 source=source,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get("測照行向")),
             )
         )
     return cameras, unresolved, stats
@@ -598,12 +617,7 @@ def _parse_county_standard(
         if _only_non_moving(items):
             stats[f"{dataset_id}_non_moving_skipped"] += 1
             continue
-        if "超速" in items or "測速" in items:
-            cam_type = "fixed"
-        elif "闖紅燈" in items:
-            cam_type = "red_light"
-        else:
-            cam_type = "tech"
+        cam_type = _enforcement_type(items)
         description = (row.get(place_col) or "").strip()
         area = (row.get("行政區") or "").strip()
         if area and area not in description:
@@ -628,6 +642,7 @@ def _parse_county_standard(
                     description=description,
                     source=source,
                     last_seen=today,
+                    explicit_both=states_both_directions(row.get("拍攝方向")),
                 )
             )
     return cameras, unresolved, stats
@@ -659,36 +674,39 @@ def parse_172940(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
 
 
 def _parse_yunlin(text: str, today: str, source: str) -> tuple[list[Camera], list[Unresolved], Counter]:
-    """Yunlin lists (1150715 雲林縣警察局…一覽表). The English header row is a
+    """Yunlin lists (1150817 雲林縣警察局…一覽表). The English header row is a
     veneer: the first data row repeats the real header in Chinese (skipped,
-    like 7320), Latitude/Longitude are genuine, and Remark holds the police
-    branch."""
+    like 7320), and Remark holds the police branch. The columns were renamed
+    between the July and August editions (location/direction/speed →
+    Address/direct/limit) and Latitude/Longitude hold each other's values in
+    the latter (normalize_coords un-swaps them)."""
     reader = csv.DictReader(io.StringIO(_strip_bom(text)))
-    _require_columns(reader.fieldnames, {"project", "location", "direction", "speed", "ban", "Latitude", "Longitude"}, source)
+    fields = set(reader.fieldnames or ())
+    place_col = _first_present(("Address", "location"), fields)
+    direction_col = _first_present(("direct", "direction"), fields)
+    speed_col = _first_present(("limit", "speed"), fields)
+    _require_columns(
+        reader.fieldnames, {"project", place_col, direction_col, speed_col, "ban", "Latitude", "Longitude"}, source
+    )
     dataset_id = source.rsplit(":", 1)[-1]
     cameras: list[Camera] = []
     unresolved: list[Unresolved] = []
     stats: Counter = Counter()
     for row in reader:
-        if (row.get("location") or "").strip() == "設置地點":
+        if (row.get(place_col) or "").strip() == "設置地點":
             stats[f"{dataset_id}_skipped_zh_header"] += 1
             continue
         items = (row.get("ban") or "").strip()
         if _is_section(items):
             stats[f"{dataset_id}_sections_excluded"] += 1
             continue
-        if "超速" in items or "測速" in items:
-            cam_type = "fixed"
-        elif "闖紅燈" in items:
-            cam_type = "red_light"
-        else:
-            cam_type = "tech"
+        cam_type = _enforcement_type(items)
         try:
             lat, lon = normalize_coords(row.get("Latitude"), row.get("Longitude"))
         except CoordinateError as e:
             unresolved.append(Unresolved(source, str(e), dict(row)))
             continue
-        bearing = parse_bearing(row.get("direction"))
+        bearing = parse_bearing(row.get(direction_col))
         stats[f"{dataset_id}_type:{cam_type}"] += 1
         cameras.append(
             Camera(
@@ -696,25 +714,26 @@ def _parse_yunlin(text: str, today: str, source: str) -> tuple[list[Camera], lis
                 lat=lat,
                 lon=lon,
                 type=cam_type,
-                speed_limit=parse_limit(row.get("speed")),
+                speed_limit=parse_limit(row.get(speed_col)),
                 bearing=bearing,
                 city="雲林縣",
-                description=(row.get("location") or "").strip(),
+                description=(row.get(place_col) or "").strip(),
                 source=source,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get(direction_col)),
             )
         )
     return cameras, unresolved, stats
 
 
-def parse_178085(text: str, today: str) -> tuple[list[Camera], list[Unresolved], Counter]:
-    """Yunlin fixed speed cameras (1150715 雲林縣警察局固定式測速照相設備)."""
-    return _parse_yunlin(text, today, SOURCE_178085)
+def parse_178358(text: str, today: str) -> tuple[list[Camera], list[Unresolved], Counter]:
+    """Yunlin fixed speed cameras (1150817 雲林縣警察局固定式測速照相設備)."""
+    return _parse_yunlin(text, today, SOURCE_178358)
 
 
-def parse_178086(text: str, today: str) -> tuple[list[Camera], list[Unresolved], Counter]:
-    """Yunlin tech enforcement (1150715 雲林縣警察局科技執法設備)."""
-    return _parse_yunlin(text, today, SOURCE_178086)
+def parse_178357(text: str, today: str) -> tuple[list[Camera], list[Unresolved], Counter]:
+    """Yunlin tech enforcement (1150817 雲林縣警察局科技執法設備)."""
+    return _parse_yunlin(text, today, SOURCE_178357)
 
 
 def parse_178168(text: str, today: str) -> tuple[list[Camera], list[Unresolved], Counter]:
@@ -818,6 +837,7 @@ def parse_159972(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
                 description=description,
                 source=SOURCE_159972,
                 last_seen=today,
+                explicit_both=states_both_directions(direct),
             )
         )
     return cameras, unresolved, stats
@@ -838,6 +858,9 @@ def parse_178121(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
         place = (row.get("設置地點") or "").strip()
         if _is_section(items) or _is_section(place):
             stats["178121_sections_excluded"] += 1
+            continue
+        if _only_non_moving(items):
+            stats["178121_non_moving_skipped"] += 1
             continue
         cam_type = "red_light" if "闖紅燈" in items else "tech"
         try:
@@ -953,12 +976,7 @@ def parse_164507(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
         if _only_non_moving(items):
             stats["164507_non_moving_skipped"] += 1
             continue
-        if "超速" in items or "測速" in items:
-            cam_type = "fixed"
-        elif "闖紅燈" in items:
-            cam_type = "red_light"
-        else:
-            cam_type = "tech"
+        cam_type = _enforcement_type(items)
         area = (row.get("regionname") or "").strip()
         if area and area not in description:
             description = f"{area} {description}".strip()
@@ -981,6 +999,7 @@ def parse_164507(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
                 description=description,
                 source=SOURCE_164507,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get("direct")),
             )
         )
     return cameras, unresolved, stats
@@ -1004,12 +1023,31 @@ _ITEMS_BRACKET = re.compile(r"【(.*?)】")
 
 def load_geocodes(path: Path) -> dict[str, tuple[str, str]]:
     """place text → (lat, lon) strings from a curated geocode table (see
-    data/geocodes/53645.yaml for the schema and the provenance rules)."""
+    data/geocodes/53645.yaml for the schema and the provenance rules). The
+    place text keeps its 【items】, which later editions no longer publish."""
     payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     table: dict[str, tuple[str, str]] = {}
     for entry in payload.get("geocodes") or []:
         table[_place_key(str(entry["place"]))] = (str(entry["lat"]), str(entry["lon"]))
     return table
+
+
+def _known_items(geocodes: dict[str, tuple[str, str]]) -> dict[tuple[str, str], str]:
+    """coordinate → enforcement items an earlier edition listed there. The
+    2026-11 editions dropped the 【闖紅燈、超速…】 brackets; without this 17
+    junctions were announced as the wrong kind of camera."""
+    items: dict[tuple[str, str], str] = {}
+    for place, coords in geocodes.items():
+        named = "、".join(_ITEMS_BRACKET.findall(place))
+        if named:
+            items.setdefault(coords, named)
+    return items
+
+
+def load_not_moving(path: Path) -> frozenset[str]:
+    """Loose keys of the kerb-side systems the table lists under `not_moving`."""
+    payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return frozenset(_loose_place_key(str(place)) for place in payload.get("not_moving") or [])
 
 
 def _place_key(place: str) -> str:
@@ -1023,6 +1061,7 @@ def _loose_place_key(place: str, area: str = "") -> str:
     junction stays the same."""
     key = _place_key(_ITEMS_BRACKET.sub("", place)).replace("台", "臺")
     key = key.replace("路口路口多功能違規科技執法系統", "路口").replace("路口多功能違規科技執法系統", "")
+    key = re.sub(r"(?<=[路街道段巷])-近?", "與", key)  # 「東豐路-長榮路口」
     if area and key.startswith(area) and len(key) > len(area):
         key = key[len(area) :]
     return key
@@ -1041,11 +1080,7 @@ def _loose_geocodes(geocodes: dict[str, tuple[str, str]]) -> dict[str, tuple[str
 
 
 def _tainan_type(items: str, default_type: str) -> str:
-    if "超速" in items or "測速" in items:
-        return "fixed"
-    if "闖紅燈" in items:
-        return "red_light"
-    return "tech" if items else default_type
+    return _enforcement_type(items) if items else default_type
 
 
 def _parse_tainan(
@@ -1061,10 +1096,13 @@ def _parse_tainan(
     an entry is reported as unresolved ("geocode missing") — a new upstream
     camera is never silently dropped, it shows up in the build report for
     curation. Items, when an edition gives them, ride inside 【…】 in the
-    location text; 拍攝行向 「北向」 is northbound traffic."""
+    location text; an edition without them inherits the items the table
+    remembers for that spot. 拍攝行向 「北向」 is northbound traffic."""
+    not_moving = load_not_moving(GEOCODES_53645)
     if geocodes is None:
         geocodes = load_geocodes(GEOCODES_53645)
     loose = _loose_geocodes(geocodes)
+    known_items = _known_items(geocodes)
     dataset_id = source.split(":", 1)[1]
     reader = csv.DictReader(io.StringIO(_strip_bom(text)))
     # The 2026-11 editions wrap a header inside its cell ("拍攝\n行向").
@@ -1085,10 +1123,10 @@ def _parse_tainan(
             continue
         # 自動辨識違規停車 systems describe their kerb span in a first bracket,
         # so the item test alone would not recognise them as parking-only.
-        if _only_non_moving(items) or "自動辨識違規停車" in place:
+        bare = _loose_place_key(place, area)
+        if _only_non_moving(items) or "自動辨識違規停車" in place or bare in not_moving or area + bare in not_moving:
             stats[f"{dataset_id}_non_moving_skipped"] += 1
             continue
-        bare = _loose_place_key(place, area)
         coords = (
             geocodes.get(_place_key(place))
             or loose.get(bare)
@@ -1107,7 +1145,7 @@ def _parse_tainan(
         except CoordinateError as e:
             unresolved.append(Unresolved(source, str(e), dict(row)))
             continue
-        cam_type = _tainan_type(items, default_type)
+        cam_type = _tainan_type(items or known_items.get(coords, ""), default_type)
         stats[f"{dataset_id}_type:{cam_type}"] += 1
         cameras.append(
             Camera(
@@ -1121,6 +1159,7 @@ def _parse_tainan(
                 description=description,
                 source=source,
                 last_seen=today,
+                explicit_both=states_both_directions(row.get("拍攝行向")),
             )
         )
     return cameras, unresolved, stats
@@ -1141,7 +1180,8 @@ def parse_139129(
 ) -> tuple[list[Camera], list[Unresolved], Counter]:
     """臺南 tech enforcement (臺南市智慧管理科技執法設備設置地點): the junction
     systems the city moved out of 53645 on 2026-11-19. Same text-only shape and
-    the same geocode table; this edition names no items, so every row is `tech`
-    and the kerb-side parking systems (which never had a table entry) surface
-    as unresolved instead of being recognised and skipped."""
+    the same geocode table; this edition names no items, so a row is `tech`
+    unless the table remembers what is enforced there, and the kerb-side
+    parking systems (which never had a table entry) surface as unresolved
+    instead of being recognised and skipped."""
     return _parse_tainan(text, today, SOURCE_139129, "tech", geocodes)

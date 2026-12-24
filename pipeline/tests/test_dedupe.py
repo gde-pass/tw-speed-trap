@@ -11,7 +11,7 @@ def cam(id_, lat, lon, type_="fixed", bearing=None, source="gov.tw:7320"):
         speed_limit=50,
         bearing=bearing,
         city="臺中市",
-        description="test",
+        description=f"pole {id_}",
         source=source,
         last_seen="2026-08-11",
     )
@@ -170,3 +170,72 @@ def test_wide_radius_needs_a_bearing_on_both_sides():
     c = cam("c", BASE_LAT + DEG_100M_LAT, BASE_LON, bearing=90.0, source="gov.tw:83881")
     kept, _ = dedupe([a, c])
     assert len(kept) == 2
+
+
+def test_the_lower_of_two_limits_is_kept():
+    # 中門路與南星路口: 快車道 50 and 慢車道 40 stand 11 m apart; scooters ride the
+    # slow lane, and two agencies disagreeing is no reason to announce the higher.
+    fast = cam("a", BASE_LAT, BASE_LON, bearing=0.0)
+    slow = cam("b", BASE_LAT + DEG_10M_LAT, BASE_LON, bearing=0.0)
+    slow.speed_limit = 40
+    kept, _ = dedupe([fast, slow])
+    assert [(c.id, c.speed_limit) for c in kept] == [("a", 40)]
+
+
+def two_way(id_, lat, lon, source):
+    c = cam(id_, lat, lon, source=source)
+    c.explicit_both = True
+    return c
+
+
+def test_a_twin_that_says_both_directions_widens_a_one_way_winner():
+    # 台1線247k+500m: 雲林 lists 南北雙向, the national set 南向北 only.
+    national = cam("a", BASE_LAT, BASE_LON, bearing=0.0, source="gov.tw:7320")
+    county = two_way("b", BASE_LAT, BASE_LON, "gov.tw:178358")
+    kept, dropped = dedupe([national, county])
+    assert [(c.id, c.bearing, c.tag_bearing) for c in kept] == [("a", None, 0.0)]
+    assert dropped["widened_to_both:gov.tw:7320"] == 1
+
+
+def test_no_widening_when_the_other_direction_has_its_own_row():
+    north = cam("a", BASE_LAT, BASE_LON, bearing=0.0, source="gov.tw:7320")
+    south = cam("b", BASE_LAT, BASE_LON, bearing=180.0, source="gov.tw:7320")
+    county = two_way("c", BASE_LAT, BASE_LON, "gov.tw:178358")
+    kept, _ = dedupe([north, south, county])
+    assert [(c.id, c.bearing) for c in kept] == [("a", 0.0), ("b", 180.0)]
+
+
+def test_an_unknown_direction_widens_nothing():
+    national = cam("a", BASE_LAT, BASE_LON, bearing=0.0, source="gov.tw:7320")
+    unknown = cam("b", BASE_LAT, BASE_LON, bearing=None, source="gov.tw:135957")
+    kept, _ = dedupe([national, unknown])
+    assert [(c.id, c.bearing) for c in kept] == [("a", 0.0)]
+
+
+def test_same_words_mean_the_same_pole_up_to_300m():
+    a = cam("a", BASE_LAT, BASE_LON, source="gov.tw:7320")
+    b = cam("b", BASE_LAT + 2 * DEG_100M_LAT, BASE_LON, source="gov.tw:178168")
+    a.description, b.description = "台31線與中正東路二段口", "大園區 臺31線與中正東路二段路口"
+    kept, dropped = dedupe([a, b])
+    assert [c.id for c in kept] == ["a"]
+    assert dropped["same_text:gov.tw:178168->gov.tw:7320"] == 1
+    # opposite directions, other kinds and other places stay apart
+    for change in ({"bearing": 180.0}, {"type_": "red_light"}):
+        c = cam("c", BASE_LAT + 2 * DEG_100M_LAT, BASE_LON, source="gov.tw:178168", **change)
+        c.description = b.description
+        a.bearing = 0.0
+        assert len(dedupe([a, c])[0]) == 2
+    far = cam("d", BASE_LAT + 4 * DEG_100M_LAT, BASE_LON, source="gov.tw:178168")
+    far.description = b.description
+    assert len(dedupe([a, far])[0]) == 2
+
+
+def test_a_duplicate_joins_its_nearest_twin():
+    # 環河南路: the 40 limit of 1段77號對面 went to the expressway ramp 116 m away.
+    ramp = cam("ramp", BASE_LAT + DEG_100M_LAT, BASE_LON, bearing=180.0, source="gov.tw:7320")
+    ramp.speed_limit = 60
+    street = cam("street", BASE_LAT, BASE_LON, bearing=180.0, source="gov.tw:7320")
+    city = cam("city", BASE_LAT, BASE_LON, bearing=180.0, source="gov.tw:130111")
+    street.speed_limit = city.speed_limit = 40
+    kept, _ = dedupe([ramp, street, city])
+    assert [(c.id, c.speed_limit) for c in kept] == [("ramp", 60), ("street", 40)]
