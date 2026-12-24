@@ -18,7 +18,7 @@ After validation, rows from different sources carrying the same marker
 (same freeway, direction, km within 0.2) that sit within 1 km are one
 device geocoded twice — beyond dedupe's 45 m cross-source radius but the
 marker says same pole. The earlier source wins, mirroring dedupe
-priority, and (like dedupe) the dropped row donates its speed limit.
+priority, and (like dedupe) the lower of the two speed limits is kept.
 Rows that name a freeway but carry no kilometre (interchange-ramp
 cameras in 100856) get a corridor test instead: they must sit within
 CORRIDOR_KM of some marker row on the same freeway. A freeway with no
@@ -31,7 +31,7 @@ import math
 import re
 from collections import Counter, defaultdict
 
-from .dedupe import _bearings_compatible
+from .dedupe import _bearings_compatible, inherit_limit
 from .model import Camera
 
 SLACK_KM = 15.0
@@ -192,8 +192,7 @@ def _merge_marker_duplicates(cameras: list[Camera]) -> tuple[list[Camera], Count
                     continue
                 # Input order is DATASETS priority, same convention as dedupe.
                 winner, loser = (a, b) if a < b else (b, a)
-                if cameras[winner].speed_limit is None and cameras[loser].speed_limit is not None:
-                    cameras[winner].speed_limit = cameras[loser].speed_limit
+                inherit_limit(cameras[winner], cameras[loser])
                 drop.add(loser)
                 dropped[f"freeway_marker_dup:{cameras[loser].source}->{cameras[winner].source}"] += 1
                 report.append(

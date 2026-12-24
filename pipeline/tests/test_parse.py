@@ -52,7 +52,9 @@ def test_missing_columns_fail_loudly():
         parse_13940("foo,bar\n1,2\n", "2026-08-11")
 
 
-def test_7320_excludes_section_rows():
+def test_7320_keeps_zone_rows_for_the_section_step():
+    """sections.py drops the zones that are curated; a zone nobody curated
+    (台62甲 3號隧道, limit 50) must keep at least its point alert."""
     from twsp_pipeline.parse import parse_7320
 
     text = (
@@ -61,9 +63,18 @@ def test_7320_excludes_section_rows():
         "臺北市,文山區,辛亥路三段,臺北市政府警察局,文山第二分局,121.5560,25.011500,南向北,50\n"
     )
     cameras, unresolved, stats = parse_7320(text, "2026-08-12")
-    assert [c.description for c in cameras] == ["辛亥路三段"]
-    assert stats["skipped_section_row"] == 1
+    assert [c.description for c in cameras] == ["辛亥隧道區間測速", "辛亥路三段"]
+    assert stats["zone_row_kept_as_point"] == 1
     assert not unresolved
+
+
+def test_7320_slow_lane_limit_wins():
+    text = (
+        "CityName,RegionName,Address,DeptNm,BranchNm,Longitude,Latitude,direct,limit\n"
+        "彰化縣,彰化市,彰化市台74甲線3.4公里(慢車道速限40公里/小時),彰化縣警察局,彰化分局,120.55,24.05,南向,70\n"
+    )
+    cameras, _, _ = parse_7320(text, "2026-12-25")
+    assert [(c.speed_limit, c.bearing) for c in cameras] == [(40, 180.0)]
 
 
 def test_13940_excludes_section_rows():

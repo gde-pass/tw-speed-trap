@@ -3,6 +3,7 @@ import sqlite3
 
 from twsp_pipeline.emit import content_hash, file_sha256, write_geojson, write_manifest, write_sqlite
 from twsp_pipeline.model import Camera
+from twsp_pipeline.sections import Section
 
 
 def cams(last_seen="2026-08-11"):
@@ -44,6 +45,30 @@ def test_content_hash_changes_with_data():
     changed = cams()
     changed[0].speed_limit = 60
     assert content_hash(cams()) != content_hash(changed)
+
+
+def test_content_hash_covers_section_lengths():
+    # The length lives in the sections table only; without it a corrected
+    # length never passed the publish gate.
+    before, after = Section("x", 70, 7949.0), Section("x", 70, 7929.0)
+    assert content_hash(cams(), [before]) != content_hash(cams(), [after])
+    assert content_hash(cams(), [before]) == content_hash(cams("2026-12-25"), [before])
+
+
+def test_corrected_direction_ships_with_its_tag(tmp_path):
+    corrected = cams()
+    corrected[0].bearing, corrected[0].tag_bearing = 264.0, 180.0
+    write_sqlite(corrected, tmp_path / "cameras.db", "2026-12-25")
+    conn = sqlite3.connect(tmp_path / "cameras.db")
+    rows = conn.execute("SELECT bearing, tag_bearing FROM cameras ORDER BY id").fetchall()
+    indexes = conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL").fetchall()
+    conn.close()
+    assert rows == [(None, None), (264.0, 180.0)]
+    assert indexes == []  # the app scans the table once; an index was a fifth of the download
+    write_geojson(corrected, tmp_path / "c.geojson")
+    first, second = json.loads((tmp_path / "c.geojson").read_text())["features"]
+    assert "tag_bearing" not in first["properties"] and second["properties"]["tag_bearing"] == 180.0
+    assert "explicit_both" not in second["properties"]
 
 
 def test_geojson_deterministic_and_readable(tmp_path):

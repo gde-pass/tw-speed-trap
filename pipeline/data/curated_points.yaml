@@ -81,30 +81,27 @@ points:
   - place: "南區五權南路與忠明南路口"
     city: 臺中市
     type: fixed
-    direction: 西向東
     speed_limit: 50
     lat: 24.119101
     lon: 120.670041
     method: "osm-junction (shared-node/in-district/clusters=1)"
     source: "https://data.gov.tw/dataset/83881"
-    note: "both 7320 and 83881 place this junction camera 0.8–6 km from the junction (see overrides.yaml); the OSM junction is the only consistent position"
+    note: "both 7320 and 83881 place this junction camera 0.8–6 km from the junction (see overrides.yaml); the OSM junction is the only consistent position. No direction: the two lists contradict each other"
   - place: "西屯區西屯路三段與遠東街口"
     city: 臺中市
     type: fixed
-    direction: 南向北
     speed_limit: 50
     lat: 24.191572
     lon: 120.597426
     method: "osm-junction (shared-node/in-district/clusters=1)"
     source: "https://data.gov.tw/dataset/83881"
-    note: "both 7320 and 83881 place this junction camera 0.8–6 km from the junction (see overrides.yaml); the OSM junction is the only consistent position"
+    note: "both 7320 and 83881 place this junction camera 0.8–6 km from the junction (see overrides.yaml); the OSM junction is the only consistent position. No direction: the two lists contradict each other"
   - place: "豐原區圓環北路一段與豐洲路口"
     city: 臺中市
     type: fixed
-    direction: 南向北
     speed_limit: 50
     lat: 24.256177
     lon: 120.715227
     method: "osm-junction (shared-node/in-district/clusters=1)"
     source: "https://data.gov.tw/dataset/83881"
-    note: "both 7320 and 83881 place this junction camera 0.8–6 km from the junction (see overrides.yaml); the OSM junction is the only consistent position"
+    note: "both 7320 and 83881 place this junction camera 0.8–6 km from the junction (see overrides.yaml); the OSM junction is the only consistent position. No direction: the two lists contradict each other"

@@ -16,10 +16,30 @@
 #                 dedupes onto the national one and only the type/limit differ.
 #   manual        placed by hand, reason in `note`.
 #
-# Rows deliberately absent: parking-only systems (skipped by the parser) and
-# three junctions OSM cannot resolve yet — 北安路4段548巷-近長和街口 (安南),
-# 中華北路與觀海橋路口 (北區), 中正路66巷與建國路78巷口 (善化) — which the build
+#   linear-ref    placed by kilometre along OSM geometry between two marker
+#                 cameras of the same road; `note` gives the anchors and the
+#                 road-length / km-span scale (must be within 2 %).
+#
+# Rows deliberately absent: parking-only systems (skipped by the parser), the
+# kerb-side systems under `not_moving` below, and junctions OSM cannot resolve
+# yet — 北安路4段548巷-近長和街口 (安南), 中華北路與觀海橋路口 (北區),
+# 中正路66巷與建國路78巷口 (善化), 南48線龍泉太子宮前路口 (麻豆) — which the build
 # lists as unresolved until someone pins them on the road.
+
+# Kerb-side systems (parking, bus stops, station forecourts) of the 2026-11
+# editions, which no longer say what they enforce: nothing a moving rider can
+# be caught for, so they are skipped and counted instead of burying a genuinely
+# new camera among the unresolved rows.
+not_moving:
+  - "高鐵臺南站U型車道"
+  - "歸仁區站區北路(高鐵臺南站3號出口前)"
+  - "中華路與中華一路口周邊路段(近兵仔市場)"
+  - "北門路段南往北(火車站前圓環至青年路)"
+  - "北門路段北往南(火車站前圓環至青年路)"
+  - "北區臺南轉運站前公園路周邊路段"
+  - "小東路(成大醫院門診大樓前公車停靠站周邊)"
+  - "西門路(藍晒圖文創園區前公車停靠站周邊)"
+
 geocodes:
   - place: "臺1線290.3公里與東山路口"
     lat: 23.308907
@@ -182,10 +202,10 @@ geocodes:
     method: 7320-twin
     note: "7320 twin: 臺84線快速公路10.2公里處"
   - place: "臺61線281.9公里"
-    lat: 23.294575
-    lon: 120.129720
+    lat: 23.292800
+    lon: 120.137670
     method: 7320-twin
-    note: "7320 twin: 臺61線281.9公里"
+    note: "7320 twin: 臺61線281.9公里 (re-pinned 2026-12: 7320 corrected its point by 836 m)"
   - place: "臺1線310.6公里處"
     lat: 23.150946
     lon: 120.334440
@@ -962,3 +982,39 @@ geocodes:
     lon: 120.285706
     method: manual
     note: "2026-11 wording of: 臺19甲線21.5公里處 (the city now uses the national list's 21.3 km label for the same pole)"
+  # 2026-12: rows new in the 2026-11 editions (OSM extract of 2026-12-24)
+  - place: "怡安路與長溪路口"
+    lat: 23.042729
+    lon: 120.203971
+    method: osm-junction
+    note: "安南區; in 安南區; shared-node/in-district/clusters=1/nodes=2"
+  - place: "南雄路二段與中山路口"
+    lat: 22.959880
+    lon: 120.327890
+    method: osm-junction
+    note: "關廟區; in 關廟區; shared-node/in-district/clusters=1/nodes=1"
+  - place: "仁安路與海佃路口"
+    lat: 23.051785
+    lon: 120.179930
+    method: osm-junction
+    note: "安南區; in 安南區; shared-node/in-district/clusters=1/nodes=1"
+  - place: "嘉芳街與復興路口"
+    lat: 23.309322
+    lon: 120.284237
+    method: manual
+    note: "新營區: 嘉芳街 is a loop that meets 復興路 twice, 200 m apart (23.309090,120.285209 / 23.309555,120.283265); midpoint, both within the alert ring"
+  - place: "中華北路二段與北安路口"
+    lat: 23.021800
+    lon: 120.205800
+    method: manual
+    note: "北區: OSM leaves 157 m between the two road names (bridge approach); point on 中華北路 nearest to 北安路"
+  - place: "那拔林159號對面(臺20線18.5K處)"
+    lat: 23.069933
+    lon: 120.355465
+    method: linear-ref
+    note: "新化區; in 新化區; 台20 between 7320's 15.9K and 22.3K, scale 0.995"
+  - place: "密枝里台3線360.7K(水庫路順賢宮前)"
+    lat: 23.200601
+    lon: 120.513753
+    method: linear-ref
+    note: "楠西區; in 楠西區; 台3 between 7320's 313.5K and 369K, scale 0.997"

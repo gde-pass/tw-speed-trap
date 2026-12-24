@@ -21,6 +21,7 @@ from .projection import CoordinateError, normalize_coords
 # zone, the point row is a redundant second alert — suppress it when it lies
 # within this distance of the entry→exit corridor.
 HINT_CORRIDOR_M = 400.0
+TWIN_ZONE_M = 3_000.0
 
 _M_PER_DEG_LAT = 110_540.0
 _M_PER_DEG_LON_EQ = 111_320.0
@@ -94,8 +95,11 @@ def suppress_section_hint_points(
     source: str,
     radius_m: float = HINT_CORRIDOR_M,
 ) -> tuple[list[Camera], Counter]:
-    """Drop `source` point rows described 「A至B」 that lie along a curated
-    section's corridor. Dropped rows are counted, never silent."""
+    """Drop `source` point rows described 「A至B」 or 「…區間測速」 that lie along
+    a curated section's corridor. Dropped rows are counted, never silent.
+
+    Run this before dedupe: a zone row is not a camera, and one left in can
+    absorb the real camera standing at its first kilometre."""
     corridors: dict[str, dict[str, Camera]] = {}
     for cam in section_cameras:
         if cam.section_id and cam.section_role:
@@ -107,10 +111,25 @@ def suppress_section_hint_points(
     for cam in cameras:
         if (
             cam.source == source
-            and "至" in cam.description
+            and ("至" in cam.description or "區間" in cam.description)
             and any(_segment_distance_m(cam.lat, cam.lon, a, b) <= radius_m for a, b in pairs)
         ):
             dropped[f"section_hint_suppressed:{cam.description}"] += 1
+            if cam.explicit_both and not _curated_both_ways(cam, pairs):
+                dropped[f"section_curated_one_way_only:{cam.description}"] += 1
         else:
             kept.append(cam)
     return kept, dropped
+
+
+def _curated_both_ways(cam: Camera, pairs: list[tuple[Camera, Camera]]) -> bool:
+    """A 雙向 zone needs a curated section per direction; 觀音 and 谷風 had the
+    southbound one only and northbound riders heard nothing for a year. The
+    two directions of one zone may be offset by a kilometre or two (台61
+    157.8K→151.6K against 148.1K→156.4K)."""
+    headings = [
+        math.atan2((b.lon - a.lon) * math.cos(math.radians(a.lat)), b.lat - a.lat)
+        for a, b in pairs
+        if _segment_distance_m(cam.lat, cam.lon, a, b) <= TWIN_ZONE_M
+    ]
+    return any(math.cos(h1 - h2) < 0 for h1 in headings for h2 in headings)

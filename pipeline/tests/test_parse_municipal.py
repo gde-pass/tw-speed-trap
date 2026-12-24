@@ -18,8 +18,8 @@ from twsp_pipeline.parse import (
     parse_156415,
     parse_172905,
     parse_172940,
-    parse_178085,
-    parse_178086,
+    parse_178358,
+    parse_178357,
     parse_178159,
     parse_25935,
     parse_178168,
@@ -121,20 +121,19 @@ def test_135957_county_template_and_section_exclusion():
     cameras, unresolved, stats = parse_135957(CSV_135957, "2026-09-03")
     assert not unresolved
     assert stats["135957_sections_excluded"] == 1  # 區間平均速率科技執法 tunnel row
-    assert len(cameras) == 2
+    assert stats["135957_non_moving_skipped"] == 1  # 違規停車科技執法: nothing for a moving rider
+    assert len(cameras) == 1
     intersection = next(cam for cam in cameras if cam.description == "鄭州路與西寧北路口")
     assert intersection.type == "red_light"
     assert intersection.city == "臺北市"
     assert intersection.bearing is None and intersection.speed_limit is None  # no such columns
     assert 25.0 < intersection.lat < 25.1 and 121.5 < intersection.lon < 121.6
-    parking = next(cam for cam in cameras if cam.description == "重慶北路三段278號前")  # U+3000 stripped
-    assert parking.type == "tech"
 
 
 def test_135957_accepts_ascii_parentheses_on_location_column():
     ascii_header = CSV_135957.replace("設置地點（路口或路段）", "設置地點(路口或路段)", 1)
     cameras, _, _ = parse_135957(ascii_header, "2026-09-03")
-    assert {cam.description for cam in cameras} == {"鄭州路與西寧北路口", "重慶北路三段278號前"}
+    assert {cam.description for cam in cameras} == {"鄭州路與西寧北路口"}
 
 
 def test_135957_legacy_xy_shape_fails_loudly():
@@ -183,7 +182,7 @@ def test_kaohsiung_tech_family_location_columns_and_types():
     assert stats["176558_type:red_light"] == 1
 
     cameras, _, _ = parse_176561(CSV_176561, "2026-08-11")  # 設置位置 + stray Column1
-    assert cameras[0].type == "red_light"
+    assert cameras[0].type == "fixed"  # 闖紅燈 and 超速: measures speed, like every other parser
     assert cameras[0].description == "小港區中山四路/平和東路"
 
     cameras, _, _ = parse_176555(CSV_176555, "2026-08-11")
@@ -227,7 +226,7 @@ CSV_178159 = """設備編號,縣市,行政區,科技執法種類,"取締項目(�
 
 # Yunlin's English header is a veneer: the first data row repeats the real
 # header in Chinese, and Remark holds the police branch.
-CSV_178085 = """project,location,direction,speed,ban,Latitude,Longitude,Remark
+CSV_178358 = """project,location,direction,speed,ban,Latitude,Longitude,Remark
 A00,設置地點,拍攝方向,速限,取締項目,經緯度,經緯度,備註
 A01,雲林縣北港鎮台19線公路與145縣道路口,北向南,50,超速、闖紅燈,23.583764,120.299399,北港分局
 A02,雲林縣元長鄉160縣道15k+650m處,東西雙向,60,超速,23.655033,120.288958,虎尾分局
@@ -276,9 +275,9 @@ def test_county_parser_accepts_renamed_columns():
 
 
 def test_yunlin_skips_embedded_chinese_header():
-    cameras, unresolved, stats = parse_178085(CSV_178085, "2026-08-11")
+    cameras, unresolved, stats = parse_178358(CSV_178358, "2026-08-11")
     assert not unresolved
-    assert stats["178085_skipped_zh_header"] == 1
+    assert stats["178358_skipped_zh_header"] == 1
     assert len(cameras) == 3
     by_desc = {cam.description: cam for cam in cameras}
     assert by_desc["雲林縣北港鎮台19線公路與145縣道路口"].type == "fixed"
@@ -287,8 +286,22 @@ def test_yunlin_skips_embedded_chinese_header():
     assert all(cam.city == "雲林縣" for cam in cameras)
 
 
+# The August edition renamed the columns and swapped Latitude/Longitude.
+CSV_178358_RENAMED = """project,Address,direct,limit,ban,Longitude,Latitude,Remark
+A00,設置地點,拍攝方向,速限,取締項目,經緯度,經緯度,備註
+A01,北港鎮台19線公路與145縣道路口(北辰派出所前),北向南,50,超速、闖紅燈,23.583764,120.299399,北港分局
+"""
+
+
+def test_yunlin_renamed_columns_and_swapped_coordinates():
+    (cam,), unresolved, _ = parse_178358(CSV_178358_RENAMED, "2026-12-25")
+    assert not unresolved
+    assert (cam.type, cam.bearing, cam.speed_limit) == ("fixed", 180.0, 50)
+    assert 23.5 < cam.lat < 23.6 and 120.2 < cam.lon < 120.3
+
+
 def test_county_missing_columns_fail_loudly():
-    for parse in (parse_172905, parse_178159, parse_156415, parse_172940, parse_178085, parse_178086):
+    for parse in (parse_172905, parse_178159, parse_156415, parse_172940, parse_178358, parse_178357):
         with pytest.raises(SchemaError):
             parse("foo,bar\n1,2\n", "2026-08-11")
 
@@ -392,7 +405,7 @@ CSV_178121 = """設備編號,縣市,取締項目,設置地點,座標緯度,座�
 def test_178121_swapped_coordinates_and_types():
     cameras, unresolved, stats = parse_178121(CSV_178121, "2026-09-04")
     assert not unresolved
-    assert len(cameras) == 4
+    assert len(cameras) == 3
     by_desc = {cam.description: cam for cam in cameras}
     red = by_desc["金城鎮民生路與民權路口"]
     assert red.type == "red_light" and red.city == "金門縣"
@@ -400,8 +413,8 @@ def test_178121_swapped_coordinates_and_types():
     assert red.bearing is None and red.speed_limit is None
     assert by_desc["金寧鄉伯玉路2段(盤果路口)"].type == "red_light"
     assert by_desc["金門大橋"].type == "tech"  # 跨越雙黃線
-    assert by_desc["金城鎮民權路(西南門)光前路(金門高中)"].type == "tech"  # 違規(臨時)停車
-    assert stats["178121_type:red_light"] == 2 and stats["178121_type:tech"] == 2
+    assert stats["178121_non_moving_skipped"] == 1  # 違規(臨時)停車
+    assert stats["178121_type:red_light"] == 2 and stats["178121_type:tech"] == 1
 
 
 # Taichung's own fixed list: no 縣市 column, four cardinal 往 directions + 雙向.
@@ -681,14 +694,32 @@ def test_139129_tainan_tech_rows_match_the_table_across_wording_changes():
         "中成路與慈音街路口【行經閃紅號誌路口未停車再開等】": ("22.9896", "120.1984"),
     }
     cameras, unresolved, stats = parse_139129(CSV_139129, "2026-12-16", geocodes=table)
+    # the edition names no items: the table remembers 超速 for the first one
     assert [(c.type, c.bearing, c.speed_limit, c.description) for c in cameras] == [
-        ("tech", 0.0, 60, "中西區中華西路與府前路口"),
+        ("fixed", 0.0, 60, "中西區中華西路與府前路口"),
         ("tech", None, 50, "中西區中成路與慈音街路口"),
     ]
     assert {c.source for c in cameras} == {SOURCE_139129}
-    # the bus-stop parking system has no table entry: reported, never dropped silently
-    assert len(unresolved) == 1 and stats["139129_geocode_missing"] == 1
+    # the bus-stop system is listed under `not_moving` in the shipped table
+    assert not unresolved and stats["139129_non_moving_skipped"] == 1
     assert stats["139129_blank_rows"] == 1
+
+
+def test_tainan_row_without_a_table_entry_is_reported():
+    from twsp_pipeline.parse import parse_139129
+
+    text = "編號,行政區,設置位置,拍攝行向,速限\n1,北區,某某路與新設路口,多向,50\n"
+    cameras, unresolved, stats = parse_139129(text, "2026-12-25", geocodes={})
+    assert not cameras and len(unresolved) == 1 and stats["139129_geocode_missing"] == 1
+
+
+def test_tainan_dash_and_word_spell_the_same_junction():
+    from twsp_pipeline.parse import parse_53645
+
+    text = "編號,行政區,設置位置,拍攝行向,速限\n1,北區,東豐路-長榮路口,多向,50\n"
+    table = {"東豐路與長榮路口【闖紅燈、超速】": ("23.002753", "120.222498")}
+    cameras, unresolved, _ = parse_53645(text, "2026-12-25", geocodes=table)
+    assert not unresolved and [c.type for c in cameras] == ["fixed"]
 
 
 def test_tainan_loose_match_never_guesses_between_two_places():

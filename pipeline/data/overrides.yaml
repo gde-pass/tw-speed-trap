@@ -88,3 +88,7 @@ drop:
     description: 豐原區圓環北路一段與豐洲路口
     keep: curated:points.yaml
     evidence: see the 7320 entry above.
+  - source: gov.tw:178358
+    description: 斗六市台3線公路248k+970m處
+    keep: gov.tw:7320
+    evidence: 178358 point (23.73615,120.59795) is 2.1 km from the 247k+450m pole both lists agree on, over 1.52 km of road; 7320 (23.71732,120.56926) is 1.55 km from it.
