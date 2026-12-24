@@ -80,6 +80,8 @@ class AlertEngine(
         val camera: Camera,
         var minDistanceM: Double,
         val firedAtMs: Long,
+        /** Fired below riding speed: to someone parked, or walking to the bike. */
+        val toParkedRider: Boolean,
     ) {
         /** Gets its first pass check on the fix after the one that fired it. */
         var firedOnThisFix = true
@@ -138,8 +140,10 @@ class AlertEngine(
      * Moving off after start-up or a long stop. What was announced then went
      * to a parked rider, whatever the direction, possibly minutes ago: it must
      * not use up the alert of the camera really ahead (one start in seven rode
-     * past a camera in silence). Everything fired and not yet passed is judged
-     * again now that the direction is known.
+     * past a camera in silence). Everything fired at a standstill and not yet
+     * passed is judged again now that the direction is known. What was fired at
+     * riding speed was heard: phones may report a speed for seconds before a
+     * bearing, and repeating it would announce one camera twice.
      */
     private fun reconsiderAfterUnknownDirection(fix: Fix) {
         if (effectiveBearing(fix) == null) {
@@ -151,7 +155,7 @@ class AlertEngine(
         val iterator = pendingPasses.values.iterator()
         while (iterator.hasNext()) {
             val pending = iterator.next()
-            if (fix.timestampMs - pending.firedAtMs < RECENT_ALERT_MS) continue
+            if (!pending.toParkedRider || fix.timestampMs - pending.firedAtMs < RECENT_ALERT_MS) continue
             disarmed.remove(pending.camera.id)
             iterator.remove()
         }
@@ -202,7 +206,8 @@ class AlertEngine(
     ) {
         for (event in events) {
             if (event is AlertEvent.CameraAhead) {
-                pendingPasses[event.camera.id] = PendingPass(event.camera, event.distanceM, fix.timestampMs)
+                val parked = fix.speedMps < config.minSpeedForBearingMps
+                pendingPasses[event.camera.id] = PendingPass(event.camera, event.distanceM, fix.timestampMs, parked)
             }
         }
         if (pendingPasses.isEmpty()) {
