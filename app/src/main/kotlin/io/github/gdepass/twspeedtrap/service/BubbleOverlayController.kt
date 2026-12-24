@@ -9,9 +9,11 @@ import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import io.github.gdepass.twspeedtrap.R
 import io.github.gdepass.twspeedtrap.data.AppSettings
 import io.github.gdepass.twspeedtrap.data.SettingsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,7 +52,10 @@ object BubbleOverlayController {
         started = true
         app.registerActivityLifecycleCallbacks(UserPresence)
         // Main.immediate: every bubble mutation is a WindowManager call.
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        // Saving a dragged position can fail (storage full); that must not
+        // take the process, and the ride with it, down.
+        val crashGuard = CoroutineExceptionHandler { _, e -> Log.e(TAG, "bubble task failed", e) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + crashGuard)
         val repository = SettingsRepository(app)
         scope.launch { collectForever(app, scope, repository) }
     }
@@ -168,10 +173,10 @@ object BubbleOverlayController {
         when {
             !status.running -> BubbleState.Idle
             // Blind detection must never look protected: location services
-            // off, not a single GPS fix yet (including a background start on
-            // Android 11–13 where location updates are silently withheld), or
-            // the fixes stopped coming (tunnel, car park).
-            status.locationOff || status.accuracyM == null || status.gpsStale -> BubbleState.NoGps
+            // off, not a single usable GPS fix yet (including a background
+            // start on Android 11–13 where location updates are silently
+            // withheld), or the usable ones stopped coming (tunnel, car park).
+            status.blind -> BubbleState.NoGps
             status.activeAlert != null ->
                 BubbleState.Alert(
                     status.activeAlert.type,
@@ -203,10 +208,10 @@ object BubbleOverlayController {
             ContextCompat.startForegroundService(context, intent)
         } catch (e: IllegalStateException) {
             Log.e(TAG, "bubble start refused", e)
-            TapToStart.post(context)
+            TapToStart.post(context, R.string.notif_restart_title)
         } catch (e: SecurityException) {
             Log.e(TAG, "bubble start refused", e)
-            TapToStart.post(context)
+            TapToStart.post(context, R.string.notif_restart_title)
         }
     }
 

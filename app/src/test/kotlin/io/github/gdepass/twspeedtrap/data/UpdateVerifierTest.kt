@@ -91,6 +91,12 @@ class UpdateVerifierTest {
         assertFalse(
             UpdateVerifier.isTrustedUrl("https://user@github.com/gde-pass/tw-speed-trap/releases/download/data/x.db"),
         )
+        // java.net.URI leaves %2e alone, the HTTP client reads it as a dot
+        assertFalse(
+            UpdateVerifier.isTrustedUrl(
+                "https://github.com/gde-pass/tw-speed-trap/releases/download/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/x.db",
+            ),
+        )
     }
 
     // ---- manifest signature ------------------------------------------------

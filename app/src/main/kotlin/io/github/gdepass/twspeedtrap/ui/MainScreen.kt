@@ -53,10 +53,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.gdepass.twspeedtrap.R
-import io.github.gdepass.twspeedtrap.detection.CameraType
 import io.github.gdepass.twspeedtrap.service.DetectionService
 import io.github.gdepass.twspeedtrap.service.DetectionStatus
 import io.github.gdepass.twspeedtrap.util.appSettingsIntent
+import io.github.gdepass.twspeedtrap.util.singularLabel
 import io.github.gdepass.twspeedtrap.util.startActivitySafely
 
 @Composable
@@ -96,14 +96,20 @@ fun MainScreen(
     // again"): the only way forward is the app's settings page, so the card
     // button must take the rider there instead of silently doing nothing.
     var deniedForever by rememberSaveable { mutableStateOf(setOf<String>()) }
+    // Optional permissions the rider said no to; see SystemChecks.nextCard.
+    var refused by rememberSaveable { mutableStateOf(setOf<String>()) }
     var requested by remember { mutableStateOf<String?>(null) }
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             permissionRefresh++
             val permission = requested ?: return@rememberLauncherForActivityResult
-            val granted = result[permission] == true
+            if (result[permission] == true) return@rememberLauncherForActivityResult
+            refused = refused + permission
+            // "Approximate" just chosen: not a refusal for good, Android will
+            // offer the upgrade to precise next time.
+            val approximateOnly = result[Manifest.permission.ACCESS_COARSE_LOCATION] == true && !checks.coarseGranted
             val activity = context as? android.app.Activity
-            if (!granted &&
+            if (!approximateOnly &&
                 activity != null &&
                 !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
             ) {
@@ -159,6 +165,7 @@ fun MainScreen(
             PermissionChecklist(
                 checks = checks,
                 deniedForever = deniedForever,
+                refused = refused,
                 onRequestPermission = requestPermission,
                 onRequestBatteryExemption = {
                     context.startActivitySafely(
@@ -196,6 +203,7 @@ fun MainScreen(
 private fun PermissionChecklist(
     checks: SystemChecks,
     deniedForever: Set<String>,
+    refused: Set<String>,
     onRequestPermission: (String) -> Unit,
     onRequestBatteryExemption: () -> Unit,
     onOpenLocationSettings: () -> Unit,
@@ -214,59 +222,86 @@ private fun PermissionChecklist(
             buttonLabel = stringResource(if (blocked) R.string.perm_open_settings else grant),
         ) { onRequestPermission(permission) }
     }
-    // One card at a time, most important first: four stacked cards pushed
-    // the Start button below the fold on most phones.
-    when {
-        !checks.fineGranted ->
+
+    when (checks.nextCard(refused)) {
+        SetupCard.LOCATION ->
             requestCard(
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 R.string.perm_location_title,
-                R.string.perm_location_body,
+                if (checks.coarseGranted) R.string.perm_location_precise_body else R.string.perm_location_body,
                 R.string.perm_location_grant,
             )
-        !checks.locationEnabled ->
+        SetupCard.LOCATION_OFF ->
             PermissionCard(
                 title = stringResource(R.string.perm_gps_off_title),
                 body = stringResource(R.string.perm_gps_off_body),
                 buttonLabel = stringResource(R.string.perm_gps_off_enable),
                 onClick = onOpenLocationSettings,
             )
-        !checks.backgroundGranted ->
+        SetupCard.BACKGROUND ->
             requestCard(
                 Manifest.permission.ACCESS_BACKGROUND_LOCATION,
                 R.string.perm_background_title,
                 R.string.perm_background_body,
                 R.string.perm_background_grant,
             )
-        !checks.notificationsGranted ->
+        SetupCard.NOTIFICATIONS ->
             requestCard(
                 Manifest.permission.POST_NOTIFICATIONS,
                 R.string.perm_notifications_title,
                 R.string.perm_notifications_body,
                 R.string.perm_notifications_grant,
             )
-        !checks.batteryExempt ->
+        SetupCard.BATTERY ->
             PermissionCard(
                 title = stringResource(R.string.perm_battery_title),
                 body = stringResource(R.string.perm_battery_body),
                 buttonLabel = stringResource(R.string.perm_battery_grant),
                 onClick = onRequestBatteryExemption,
             )
+        null -> Unit
     }
 }
 
+internal enum class SetupCard { LOCATION, LOCATION_OFF, BACKGROUND, NOTIFICATIONS, BATTERY }
+
 /** Everything that must be true before alerts can actually fire. */
-private data class SystemChecks(
+internal data class SystemChecks(
     val fineGranted: Boolean,
+    val coarseGranted: Boolean,
     val backgroundGranted: Boolean,
     val notificationsGranted: Boolean,
     val batteryExempt: Boolean,
     val locationEnabled: Boolean,
 ) {
+    /**
+     * The one card to show, most important first (four stacked cards pushed
+     * the Start button below the fold on most phones). An optional permission
+     * in [refused] goes to the back of the queue: it used to stay in front for
+     * good and hide the battery exemption, the number-one cause of missed
+     * alerts.
+     */
+    fun nextCard(refused: Set<String>): SetupCard? {
+        val optional =
+            buildList {
+                if (!backgroundGranted) add(SetupCard.BACKGROUND to Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                if (!notificationsGranted) add(SetupCard.NOTIFICATIONS to Manifest.permission.POST_NOTIFICATIONS)
+            }
+        return when {
+            !fineGranted -> SetupCard.LOCATION
+            !locationEnabled -> SetupCard.LOCATION_OFF
+            else ->
+                optional.firstOrNull { it.second !in refused }?.first
+                    ?: SetupCard.BATTERY.takeUnless { batteryExempt }
+                    ?: optional.firstOrNull()?.first
+        }
+    }
+
     companion object {
         fun read(context: Context): SystemChecks =
             SystemChecks(
                 fineGranted = context.hasPermission(Manifest.permission.ACCESS_FINE_LOCATION),
+                coarseGranted = context.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION),
                 backgroundGranted = context.hasPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
                 // Covers the runtime permission on 33+ and a user-blocked app
                 // on every version: a blocked foreground notification hides
@@ -297,8 +332,8 @@ private fun StatusRow(
                 when {
                     !state.running -> ""
                     state.locationOff -> stringResource(R.string.gps_disabled_warning)
-                    state.accuracyM == null -> stringResource(R.string.gps_waiting)
                     state.gpsStale -> stringResource(R.string.gps_lost_warning)
+                    state.accuracyM == null -> stringResource(R.string.gps_waiting)
                     else -> stringResource(R.string.gps_accuracy, state.accuracyM)
                 },
             style = MaterialTheme.typography.labelLarge,
@@ -351,8 +386,7 @@ private fun LiveBanner(state: DetectionStatus.UiState) {
         when {
             !state.running -> return
             state.locationOff -> stringResource(R.string.gps_disabled_warning) to MaterialTheme.colorScheme.error
-            state.gpsStale && state.accuracyM != null ->
-                stringResource(R.string.gps_lost_warning) to MaterialTheme.colorScheme.error
+            state.gpsStale -> stringResource(R.string.gps_lost_warning) to MaterialTheme.colorScheme.error
             alert != null -> alertBannerText(alert) to MaterialTheme.colorScheme.error
             section != null ->
                 stringResource(R.string.banner_section, section.speedLimitKmh, section.projectedAverageKmh) to
@@ -375,16 +409,7 @@ private fun LiveBanner(state: DetectionStatus.UiState) {
 
 @Composable
 private fun alertBannerText(alert: DetectionStatus.ActiveAlert): String {
-    val type =
-        stringResource(
-            when (alert.type) {
-                CameraType.RED_LIGHT -> R.string.type_red_light
-                CameraType.TECH -> R.string.type_tech
-                CameraType.MOBILE -> R.string.type_mobile
-                CameraType.SECTION -> R.string.type_section
-                else -> R.string.type_fixed
-            },
-        )
+    val type = stringResource(alert.type.singularLabel())
     return if (alert.speedLimitKmh != null) {
         stringResource(R.string.banner_alert_limit, type, alert.distanceM, alert.speedLimitKmh)
     } else {
@@ -394,9 +419,12 @@ private fun alertBannerText(alert: DetectionStatus.ActiveAlert): String {
 
 @Composable
 private fun SpeedDisplay(state: DetectionStatus.UiState) {
+    // Blind: the last speed and distance are history, and "no camera nearby"
+    // would be a promise nobody can keep.
+    val speed = if (state.blind) null else state.speedKmh
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = state.speedKmh?.toString() ?: "—",
+            text = speed?.toString() ?: "—",
             style = MaterialTheme.typography.displayLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -406,12 +434,12 @@ private fun SpeedDisplay(state: DetectionStatus.UiState) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
-        val distance = state.nextCameraDistanceM
+        val distance = state.nextCameraDistanceM.takeUnless { state.blind }
         val limit = state.nextCameraLimitKmh
         Text(
             text =
                 when {
-                    !state.running -> ""
+                    !state.running || state.blind -> ""
                     distance == null -> stringResource(R.string.no_camera_nearby)
                     limit != null -> stringResource(R.string.next_camera_limit, distance, limit)
                     else -> stringResource(R.string.next_camera, distance)

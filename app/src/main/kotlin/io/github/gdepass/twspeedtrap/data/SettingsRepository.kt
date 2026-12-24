@@ -1,7 +1,9 @@
 package io.github.gdepass.twspeedtrap.data
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -83,10 +85,10 @@ class SettingsRepository(
                                     .mapNotNull { name ->
                                         CameraType.entries.find { it.name == name }
                                     }.toSet()
-                            // A non-empty persisted set that maps to nothing is
-                            // corrupt data, not a choice: fall back to defaults
-                            // rather than silently disabling every alert.
-                            if (parsed.isEmpty() && names.isNotEmpty()) DEFAULTS.enabledTypes else parsed
+                            // No type at all is corrupt data, or a choice made
+                            // before v1.5.1 forbade it: detection that never
+                            // speaks. Fall back to all of them.
+                            parsed.ifEmpty { DEFAULTS.enabledTypes }
                         } ?: DEFAULTS.enabledTypes,
                     languageTag = prefs[KEY_LANGUAGE] ?: DEFAULTS.languageTag,
                     autoUpdateEnabled = prefs[KEY_AUTO_UPDATE] ?: DEFAULTS.autoUpdateEnabled,
@@ -101,42 +103,52 @@ class SettingsRepository(
                 )
             }
 
-    suspend fun setAlertDistance(value: Int) = context.dataStore.edit { it[KEY_ALERT_DISTANCE] = value }
+    /** A write that cannot reach the disk (storage full) loses the setting,
+     * not the process: some of these run while a ride is on. */
+    private suspend fun save(change: (MutablePreferences) -> Unit) {
+        try {
+            context.dataStore.edit(change)
+        } catch (e: IOException) {
+            Log.w("SettingsRepository", "setting not saved", e)
+        }
+    }
 
-    suspend fun setHighSpeedAlertDistance(value: Int) = context.dataStore.edit { it[KEY_ALERT_DISTANCE_HIGH] = value }
+    suspend fun setAlertDistance(value: Int) = save { it[KEY_ALERT_DISTANCE] = value }
 
-    suspend fun setSpeedTolerance(value: Int) = context.dataStore.edit { it[KEY_SPEED_TOLERANCE] = value }
+    suspend fun setHighSpeedAlertDistance(value: Int) = save { it[KEY_ALERT_DISTANCE_HIGH] = value }
 
-    suspend fun setChimeEnabled(value: Boolean) = context.dataStore.edit { it[KEY_CHIME] = value }
+    suspend fun setSpeedTolerance(value: Int) = save { it[KEY_SPEED_TOLERANCE] = value }
+
+    suspend fun setChimeEnabled(value: Boolean) = save { it[KEY_CHIME] = value }
 
     suspend fun setEnabledTypes(types: Set<CameraType>) =
-        context.dataStore.edit { prefs -> prefs[KEY_ENABLED_TYPES] = types.map { it.name }.toSet() }
+        save { prefs -> prefs[KEY_ENABLED_TYPES] = types.map { it.name }.toSet() }
 
     suspend fun setLanguageTag(tag: String) {
         // Mirrored so attachBaseContext can read it without blocking on DataStore.
         languageCache(context).edit().putString(KEY_LANGUAGE.name, tag).apply()
-        context.dataStore.edit { it[KEY_LANGUAGE] = tag }
+        save { it[KEY_LANGUAGE] = tag }
     }
 
-    suspend fun setAutoUpdateEnabled(value: Boolean) = context.dataStore.edit { it[KEY_AUTO_UPDATE] = value }
+    suspend fun setAutoUpdateEnabled(value: Boolean) = save { it[KEY_AUTO_UPDATE] = value }
 
-    suspend fun setWifiOnlyUpdates(value: Boolean) = context.dataStore.edit { it[KEY_WIFI_ONLY] = value }
+    suspend fun setWifiOnlyUpdates(value: Boolean) = save { it[KEY_WIFI_ONLY] = value }
 
-    suspend fun setAutoStopEnabled(value: Boolean) = context.dataStore.edit { it[KEY_AUTO_STOP] = value }
+    suspend fun setAutoStopEnabled(value: Boolean) = save { it[KEY_AUTO_STOP] = value }
 
-    suspend fun setAutoStartBluetoothEnabled(value: Boolean) = context.dataStore.edit { it[KEY_AUTO_START_BT] = value }
+    suspend fun setAutoStartBluetoothEnabled(value: Boolean) = save { it[KEY_AUTO_START_BT] = value }
 
     suspend fun setAutoStartBluetoothDevices(addresses: Set<String>) =
-        context.dataStore.edit { it[KEY_AUTO_START_BT_DEVICES] = addresses }
+        save { it[KEY_AUTO_START_BT_DEVICES] = addresses }
 
-    suspend fun setAllClearChimeEnabled(value: Boolean) = context.dataStore.edit { it[KEY_ALL_CLEAR_CHIME] = value }
+    suspend fun setAllClearChimeEnabled(value: Boolean) = save { it[KEY_ALL_CLEAR_CHIME] = value }
 
-    suspend fun setOverlayBubbleEnabled(value: Boolean) = context.dataStore.edit { it[KEY_OVERLAY_BUBBLE] = value }
+    suspend fun setOverlayBubbleEnabled(value: Boolean) = save { it[KEY_OVERLAY_BUBBLE] = value }
 
     suspend fun setOverlayPosition(
         x: Int,
         y: Int,
-    ) = context.dataStore.edit {
+    ) = save {
         it[KEY_OVERLAY_X] = x
         it[KEY_OVERLAY_Y] = y
     }

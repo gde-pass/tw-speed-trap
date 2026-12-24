@@ -15,6 +15,7 @@
     <!-- Permission onboarding -->
     <string name="perm_location_title">Accès à la position</string>
     <string name="perm_location_body">Nécessaire pour connaître votre position et votre vitesse. Votre position ne quitte jamais ce téléphone.</string>
+    <string name="perm_location_precise_body">Une position approximative ne permet pas de savoir quel radar est devant vous. Choisissez « Exacte » pour recevoir les alertes.</string>
     <string name="perm_location_grant">Autoriser la position</string>
     <string name="perm_background_title">Position en arrière-plan</string>
     <string name="perm_background_body">Maintient les alertes écran éteint ou pendant que Google Maps est au premier plan. Choisissez « Toujours autoriser ».</string>
@@ -45,6 +46,9 @@
     <string name="alert_mobile_camera">Radar mobile, %1$d mètres</string>
     <string name="alert_location_off">Localisation désactivée, alertes coupées</string>
     <string name="alert_location_on">Localisation rétablie</string>
+    <string name="alert_gps_lost">Signal GPS perdu, alertes coupées</string>
+    <string name="alert_gps_back">Signal GPS retrouvé</string>
+    <string name="alert_blind_stopped">Aucun GPS depuis 45 minutes, arrêt de la détection</string>
     <string name="alert_with_warning">%1$s. Ralentissez !</string>
     <string name="alert_section_ahead">Zone à vitesse moyenne dans %1$d mètres, limite %2$d</string>
     <string name="alert_section_entered">Zone à vitesse moyenne, limite %1$d</string>
@@ -77,7 +81,9 @@
     <string name="notif_autostart_channel">Démarrage automatique</string>
     <string name="notif_attention_channel">Problèmes de détection</string>
     <string name="notif_autostart_title">Bluetooth connecté</string>
+    <string name="notif_restart_title">La détection est arrêtée</string>
     <string name="notif_autostart_text">Touchez pour démarrer la détection</string>
+    <string name="notif_location_permission_lost">Détection arrêtée : l’accès à la position manque. Ouvrez l’appli pour l’accorder.</string>
     <string name="notif_location_off">Localisation désactivée — aucune alerte</string>
     <string name="settings_bt_permission_missing">Permission Bluetooth manquante — le démarrage automatique ne peut pas fonctionner.</string>
     <string name="settings_bt_permission_grant">Accorder la permission Bluetooth</string>
@@ -88,6 +94,13 @@
     <string name="type_section">Radars tronçons</string>
     <string name="type_tech">Contrôle technologique</string>
     <string name="type_other">Autres</string>
+
+    <!-- Un seul radar, dans « %1$s à 300 m » -->
+    <string name="camera_fixed">Radar fixe</string>
+    <string name="camera_mobile">Radar mobile</string>
+    <string name="camera_red_light">Radar de feu rouge</string>
+    <string name="camera_section">Zone à vitesse moyenne</string>
+    <string name="camera_tech">Caméra comportement</string>
     <string name="settings_data">Base de radars</string>
     <string name="data_version_info">Version %1$s · %2$s radars</string>
     <string name="settings_auto_update">Mise à jour hebdomadaire automatique</string>

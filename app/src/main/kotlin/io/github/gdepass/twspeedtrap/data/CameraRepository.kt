@@ -43,6 +43,13 @@ class CameraRepository(
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val versionCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
         if (prefs.getLong(KEY_CHECKED_VERSION, -1L) == versionCode) return
+        // A process killed mid-copy leaves its file behind; an hour is far
+        // beyond any install still under way.
+        val abandonedBefore = System.currentTimeMillis() - 60 * 60 * 1000L
+        local.parentFile
+            ?.listFiles { file -> file.name.startsWith("cameras") && file.name.endsWith(".tmp") }
+            ?.filter { it.lastModified() < abandonedBefore }
+            ?.forEach(File::delete)
         val tmp = File.createTempFile("$DB_NAME.asset-", ".tmp", local.parentFile)
         runCatching {
             copyBundledTo(tmp)
@@ -71,9 +78,19 @@ class CameraRepository(
     private fun copyBundled(target: File) {
         target.parentFile?.mkdirs()
         val tmp = File.createTempFile("$DB_NAME.asset-", ".tmp", target.parentFile)
-        copyBundledTo(tmp)
-        check(tmp.renameTo(target)) { "could not install bundled $DB_NAME" }
+        try {
+            copyBundledTo(tmp)
+            check(tmp.renameTo(target)) { "could not install bundled $DB_NAME" }
+        } finally {
+            // Gone already when the rename worked; a full disk must not
+            // collect a partial copy per attempt.
+            tmp.delete()
+        }
     }
+
+    /** Swaps a verified download in. Under the same lock as the bundled copy,
+     * which could otherwise replace the newer file it has just not seen. */
+    fun install(verified: File): Boolean = synchronized(installLock) { verified.renameTo(databaseFile()) }
 
     private fun copyBundledTo(file: File) {
         file.parentFile?.mkdirs()

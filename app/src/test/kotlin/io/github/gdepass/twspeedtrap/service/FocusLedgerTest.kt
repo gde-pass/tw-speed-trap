@@ -101,6 +101,17 @@ class FocusLedgerTest {
     }
 
     @Test
+    fun `an utterance is in flight until it completes or the backstop gives up on it`() {
+        ledger.announce { listOf("a", "b") }
+        assertTrue(ledger.isInFlight("a"))
+        ledger.complete("a")
+        assertFalse(ledger.isInFlight("a"))
+        assertTrue(ledger.isInFlight("b"))
+        ledger.forceRelease()
+        assertFalse(ledger.isInFlight("b"))
+    }
+
+    @Test
     fun `backstop keeps focus while the engine is still speaking`() {
         assertFalse(FocusLedger.shouldForceRelease(engineSpeaking = true, startSeen = true, sinceEnqueueMs = 10_000))
         assertFalse(FocusLedger.shouldForceRelease(engineSpeaking = true, startSeen = false, sinceEnqueueMs = 10_000))

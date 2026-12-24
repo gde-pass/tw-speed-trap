@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import io.github.gdepass.twspeedtrap.R
 import io.github.gdepass.twspeedtrap.data.SettingsRepository
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +39,9 @@ class BluetoothAutoStartReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED) return
+        // An intercom reconnecting mid-ride must not pop up "tap to start".
+        val status = DetectionStatus.state.value
+        if (status.running || status.starting) return
         // Without location permission the service would only start and die.
         val granted =
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -91,7 +95,7 @@ class BluetoothAutoStartReceiver : BroadcastReceiver() {
             // The direct start would pass (Bluetooth broadcast exemption) and
             // then crash in the service at startForeground — see class KDoc.
             Log.i(TAG, "no background-location grant, posting tap-to-start notification")
-            TapToStart.post(context)
+            TapToStart.post(context, R.string.notif_autostart_title)
             return
         }
         try {
@@ -99,10 +103,10 @@ class BluetoothAutoStartReceiver : BroadcastReceiver() {
             Log.i(TAG, "detection auto-started on Bluetooth connect")
         } catch (e: IllegalStateException) {
             Log.i(TAG, "background start rejected ($e), posting tap-to-start notification")
-            TapToStart.post(context)
+            TapToStart.post(context, R.string.notif_autostart_title)
         } catch (e: SecurityException) {
             Log.i(TAG, "background start rejected ($e), posting tap-to-start notification")
-            TapToStart.post(context)
+            TapToStart.post(context, R.string.notif_autostart_title)
         }
     }
 

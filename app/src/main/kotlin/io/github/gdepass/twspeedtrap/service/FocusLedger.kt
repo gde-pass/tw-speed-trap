@@ -21,6 +21,9 @@ class FocusLedger(
     /** True between the focus request and its abandon. */
     val isHolding: Boolean get() = synchronized(lock) { holding }
 
+    /** True while [id] is playing or queued. */
+    fun isInFlight(id: String): Boolean = synchronized(lock) { id in inFlight }
+
     /**
      * Requests focus, runs [enqueue] (returning the utterance ids the TTS
      * engine actually accepted), and tracks them. If nothing was accepted
