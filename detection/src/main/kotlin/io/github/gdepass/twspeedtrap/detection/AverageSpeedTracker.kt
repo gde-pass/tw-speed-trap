@@ -16,9 +16,9 @@ import kotlin.math.roundToInt
  * [AlertEvent.SectionExited.estimated]. A traversal can also end by U-turn
  * (back out through the entry gantry), by leaving the corridor (further from
  * the two gantries together than length + margin), by a backwards clock jump,
- * or by the timeout — so a
- * missed exit never blocks the next section entry for long, and the entry
- * check re-runs on the same fix that closed a traversal (chained sections).
+ * or by the timeout — so a missed exit never blocks the next section entry for
+ * long, and the entry check re-runs on the same fix that closed a traversal
+ * (chained sections).
  *
  * Entry requires a direction: live GPS bearing at speed, a recent remembered
  * bearing, or a displacement-derived bearing while crawling. There is no
@@ -57,8 +57,18 @@ class AverageSpeedTracker(
         var riddenM: Double = entryAlongM
             private set
 
+        /** False on a phone that never reports a speed: its odometer stands still. */
+        var speedKnown = lastFix.speedMps > 0.0
+            private set
+
+        /** Not yet seen past the entry gantry, only near it. */
+        var gantryAhead = entryAlongM < 0.0
+
         fun advance(fix: Fix) {
             val dtS = (fix.timestampMs - lastFix.timestampMs) / 1000.0
+            if (fix.speedMps > 0.0) speedKnown = true
+            // Nobody saw what happened during a gap: take the gantry as crossed.
+            if (dtS > ODOMETER_MAX_STEP_S) gantryAhead = false
             riddenM +=
                 if (dtS <= ODOMETER_MAX_STEP_S) {
                     (lastFix.speedMps + fix.speedMps) / 2.0 * dtS
@@ -76,6 +86,7 @@ class AverageSpeedTracker(
             entryTimeMs = fix.timestampMs
             entryAlongM = alongM
             riddenM = alongM
+            gantryAhead = true
             lastFix = fix
         }
 
@@ -269,6 +280,8 @@ class AverageSpeedTracker(
         val remainingM = GeoMath.distanceMeters(fix.lat, fix.lon, traversal.exit.lat, traversal.exit.lon)
         val entryAlongM = alongAxis(traversal.entry, traversal, fix)
         val shortOfEntry = distFromEntryM <= ENDPOINT_RADIUS_M && entryAlongM < 0.0
+        val leavingEntry = traversal.gantryAhead && !shortOfEntry
+        if (leavingEntry) traversal.gantryAhead = false
         return when {
             // Back out through the entry gantry: a U-turn. Position alone
             // cannot tell (on 北宜 and 台2 the road itself curls more than
@@ -280,6 +293,10 @@ class AverageSpeedTracker(
                 traversal.restartAt(fix, entryAlongM)
                 emptyList()
             }
+            // Out of the entry ball and still short of the gantry: turned off
+            // just before it, never in the zone. Asked once, on the way out —
+            // further on a winding zone may well run behind its own gantry.
+            leavingEntry && entryAlongM < -TURN_OFF_MARGIN_M -> abandon()
             remainingM <= ENDPOINT_RADIUS_M -> {
                 // The entry and exit fixes each sit up to a fix step (or, after a
                 // tunnel gap, up to 60 m) off their gantry. The distance actually
@@ -313,10 +330,11 @@ class AverageSpeedTracker(
         traversal: Traversal,
         fix: Fix,
         remainingM: Double,
-    ): Boolean =
-        fix.timestampMs - lastGeometricFixMs >= OVERSHOOT_MIN_GAP_MS &&
-            traversal.riddenM - remainingM >= traversal.section.lengthM * OVERSHOOT_MIN_RIDDEN &&
-            passedExit(traversal, fix)
+    ): Boolean {
+        val riddenToExitM = traversal.riddenM - remainingM
+        val farEnough = !traversal.speedKnown || riddenToExitM >= traversal.section.lengthM * OVERSHOOT_MIN_RIDDEN
+        return farEnough && fix.timestampMs - lastGeometricFixMs >= OVERSHOOT_MIN_GAP_MS && passedExit(traversal, fix)
+    }
 
     /** Signed distance of [fix] past [gantry] along the gantry's axis
      * (negative = still short of it); the entry→exit bearing stands in for
@@ -568,6 +586,10 @@ class AverageSpeedTracker(
 
         /** Share of the section to have ridden (gap chords included) before a fix counts as past the exit. */
         const val OVERSHOOT_MIN_RIDDEN = 0.85
+
+        /** Out of the entry ball this far short of the gantry is a turn-off; less
+         * is a gantry whose bearing or position is a little off its road. */
+        const val TURN_OFF_MARGIN_M = 20.0
 
         /** Longer than this between two fixes is a gap: speed says nothing about it, the chord does. */
         const val ODOMETER_MAX_STEP_S = 3.0

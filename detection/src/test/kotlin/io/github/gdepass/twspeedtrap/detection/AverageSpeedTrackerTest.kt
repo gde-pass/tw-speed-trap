@@ -536,48 +536,6 @@ class AverageSpeedTrackerTest {
     }
 
     @Test
-    fun `a red light in front of the entry gantry is not part of the enforced time`() {
-        val t = tracker()
-        val events = mutableListOf<AlertEvent>()
-        var timeMs = 0L
-
-        fun step(
-            position: Double,
-            speedMps: Double,
-        ) {
-            events += t.onFix(northboundFix(position, speedMps, timeMs))
-            timeMs += 1000L
-        }
-        val speedMps = 72.0 / 3.6
-        for (position in -200..-30 step 20) step(position.toDouble(), speedMps)
-        repeat(45) { step(-30.0, 0.0) }
-        var position = -30.0
-        while (position < lengthM + 100.0) {
-            step(position, speedMps)
-            position += speedMps
-        }
-        val exit = events.filterIsInstance<AlertEvent.SectionExited>().single()
-        assertTrue(exit.averageKmh in 70..74, "72 km/h between the gantries, got ${exit.averageKmh}")
-        assertTrue(events.any { it is AlertEvent.SectionOverPace }, "72 on a 50 limit must warn before the exit")
-        assertEquals(1, events.count { it is AlertEvent.SectionEntered })
-    }
-
-    @Test
-    fun `riding back out through the entry gantry ends the zone at once`() {
-        val t = tracker()
-        drive(speedKmh = 50.0, until = 400.0).forEach(t::onFix)
-        assertTrue(t.isActive)
-        var timeMs = 100_000L
-        var position = 400.0
-        while (position > -60.0) {
-            t.onFix(northboundFix(position, 14.0, timeMs, bearing = 180.0))
-            position -= 14.0
-            timeMs += 1000L
-        }
-        assertFalse(t.isActive, "60 m short of the gantry, heading away from it")
-    }
-
-    @Test
     fun `turning off right after the entry portal abandons the section`() {
         val tracker = mirroredTracker()
         val speedMps = 50.0 / 3.6

@@ -6,8 +6,13 @@ internal object VoicePolicy {
      * at 60 km/h the camera is already behind. */
     const val STALE_AFTER_MS = 12_000L
 
-    /** This many alerts waiting for each other means the oldest is out of date. */
-    const val MAX_URGENT_IN_FLIGHT = 3
+    /** Cameras told per fix: a sentence each is all the approach leaves time for. */
+    const val MAX_CAMERAS_PER_FIX = 3
+
+    /** This many alerts waiting for each other means the oldest is out of date.
+     * More than one fix can bring (its cameras and a zone ahead), or the last
+     * of them would erase the others unheard. */
+    const val MAX_URGENT_IN_FLIGHT = MAX_CAMERAS_PER_FIX + 2
 
     private const val BIND_TIMEOUT_MS = 10_000L
     private val RETRY_DELAYS_MS = longArrayOf(0L, 5_000L, 15_000L, 30_000L, 60_000L)

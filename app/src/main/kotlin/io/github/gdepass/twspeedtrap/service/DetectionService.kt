@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -183,6 +184,9 @@ class DetectionService : LifecycleService() {
             LocationSource(this@DetectionService)
                 .fixes(onAvailability = ::onAvailability)
                 .collect { fix ->
+                    // Fixes that queued up behind the last sentence still arrive
+                    // after the stop, and would post a notification nobody removes.
+                    ensureActive()
                     if (settings.autoStopEnabled && stationary.onFix(fix)) {
                         Log.i(TAG, "stationary for ${StationaryDetector.HOLD_MS / 60_000} min — stopping detection")
                         blindWatch.cancel()
@@ -331,15 +335,20 @@ class DetectionService : LifecycleService() {
      * One fix's events. What is ahead speaks before what is over (the average
      * of the zone just left), or the one would push the other out. Several
      * cameras entering the ring together — one junction, or every direction at
-     * once for a parked rider — are told nearest first and [MAX_ALERTS_PER_FIX]
-     * at most: a sentence each is all the approach leaves time for.
+     * once for a parked rider — are told nearest first and
+     * [VoicePolicy.MAX_CAMERAS_PER_FIX] at most.
      */
     private fun announceAll(events: List<AlertEvent>) {
         if (events.isEmpty()) return
         val (cameras, others) = events.partition { it is AlertEvent.CameraAhead }
         val distinct = cameras.filterIsInstance<AlertEvent.CameraAhead>().distinctBy(::cameraText)
-        distinct.take(MAX_ALERTS_PER_FIX).forEach(::announce)
-        distinct.drop(MAX_ALERTS_PER_FIX).forEach { Log.i(TAG, "not spoken, too many at once: ${it.camera.id}") }
+        distinct.forEachIndexed { rank, event ->
+            if (rank < VoicePolicy.MAX_CAMERAS_PER_FIX) {
+                announce(event)
+            } else {
+                Log.i(TAG, "not spoken, too many at once: ${event.camera.id}")
+            }
+        }
         others.sortedBy { it !is AlertEvent.SectionAhead }.forEach(::announce)
     }
 
@@ -461,7 +470,12 @@ class DetectionService : LifecycleService() {
             throttle.invalidate()
         } else if (enabled && wasOff) {
             DetectionStatus.update { it.copy(locationOff = false) }
+            // The minute before "GPS signal lost" is spoken starts over: said
+            // right behind "location restored" it would contradict it.
+            lastUsableFixElapsedMs = SystemClock.elapsedRealtime()
             announcer?.speak(localized.getString(R.string.alert_location_on), chimeEnabled)
+            // Until the next usable fix; "location off" would no longer be true.
+            postNotification(localized.getString(R.string.gps_waiting))
         }
     }
 
@@ -554,7 +568,5 @@ class DetectionService : LifecycleService() {
 
         /** Riding, not parked with GPS drift. */
         private const val MOVING_MPS = 15.0 / 3.6
-
-        private const val MAX_ALERTS_PER_FIX = 3
     }
 }
