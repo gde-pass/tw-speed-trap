@@ -42,13 +42,6 @@ class Announcer(
 ) {
     private enum class Engine { BINDING, READY, FAILED }
 
-    private class Waiting(
-        val text: String,
-        val chime: Boolean,
-        val urgent: Boolean,
-        val sinceUptimeMs: Long,
-    )
-
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
 
@@ -82,15 +75,20 @@ class Announcer(
     /** Binds and utterances refused in a row; any completed sentence resets it. */
     private var failures = 0
 
-    /** What could not be spoken yet, oldest first. */
-    private val waiting = ArrayDeque<Waiting>()
+    private val waiting = VoiceBacklog()
     private var utteranceSeq = 0
+
+    /** Kept while it sounds: a player nobody refers to can be collected mid-chime. */
+    private var ownChime: MediaPlayer? = null
+    private var ownChimeId: String? = null
 
     /** Sentences of camera and zone alerts handed to the engine; the finished ones are pruned on use. */
     private var urgentSpeech = emptyList<String>()
 
-    /** The language has no voice, or the engine cannot speak at all. */
+    /** The engine has no voice for the language. */
     private var languageMissing = false
+
+    /** It has one that does not sound: still to be downloaded, or the last sentence failed. */
     private var synthesisFailing = false
     private var reportedMissing: Boolean? = null
 
@@ -161,13 +159,12 @@ class Announcer(
     private fun configure(): Boolean =
         runCatching {
             val result = tts.setLanguage(locale)
-            // A voice still to be downloaded passes setLanguage and then fails
-            // every sentence.
-            val notInstalled = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in tts.voice?.features.orEmpty()
             languageMissing =
-                notInstalled ||
                 result == TextToSpeech.LANG_MISSING_DATA ||
                 result == TextToSpeech.LANG_NOT_SUPPORTED
+            // A voice still to be downloaded passes setLanguage and then fails
+            // its sentences; the first one that does sound clears this.
+            synthesisFailing = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in tts.voice?.features.orEmpty()
             tts.setAudioAttributes(attributes)
             tts.addEarcon(EARCON_CHIME, context.packageName, R.raw.chime)
             tts.addEarcon(EARCON_ALL_CLEAR, context.packageName, R.raw.all_clear)
@@ -219,7 +216,7 @@ class Announcer(
         Log.w(TAG, "the voice engine could not speak (error $errorCode)")
         synthesisFailing = true
         reportVoice()
-        if (speechId in urgentSpeech) playChimeOurselves()
+        if (speechId.startsWith(URGENT_SPEECH_ID)) playChimeOurselves()
     }
 
     /**
@@ -236,7 +233,7 @@ class Announcer(
         reportVoice()
         ledger.forceRelease()
         handler.removeCallbacks(backstop)
-        if (waiting.any { it.urgent }) playChimeOurselves()
+        chimeForWaiting()
         handler.removeCallbacks(rebind)
         handler.postDelayed(rebind, delayMs)
     }
@@ -250,15 +247,10 @@ class Announcer(
 
     // ---- speaking -------------------------------------------------------------
 
-    private fun speakWaiting() {
-        // A copy: whatever the engine refuses goes back to `waiting`, and
-        // draining that same queue in a loop would never end.
-        val backlog = waiting.toList()
-        waiting.clear()
-        val now = SystemClock.uptimeMillis()
-        for (item in backlog) {
-            if (now - item.sinceUptimeMs <= VoicePolicy.STALE_AFTER_MS) speak(item.text, item.chime, item.urgent)
-        }
+    private fun speakWaiting() = waiting.drain(SystemClock.uptimeMillis()).forEach(::say)
+
+    private fun chimeForWaiting() {
+        if (waiting.takeUnchimed(SystemClock.uptimeMillis())) playChimeOurselves()
     }
 
     /**
@@ -272,48 +264,45 @@ class Announcer(
         text: String,
         chime: Boolean = false,
         urgent: Boolean = false,
-    ) {
+    ) = say(VoiceBacklog.Item(text, chime, urgent, SystemClock.uptimeMillis()))
+
+    private fun say(item: VoiceBacklog.Item) {
         if (engine != Engine.READY) {
-            // Binding takes a moment: keep the alert, in order. After a failed
-            // bind the voice may be long in coming, so the chime speaks now.
-            waiting.addLast(Waiting(text, chime, urgent, SystemClock.uptimeMillis()))
-            if (engine == Engine.FAILED && urgent) playChimeOurselves()
+            // The first bind takes a moment: keep the alert, in order. After a
+            // failure the voice may be long in coming, so the chime speaks now.
+            waiting.add(item)
+            if (failures > 0) chimeForWaiting()
             return
         }
         urgentSpeech = urgentSpeech.filter(ledger::isInFlight)
-        val flush = VoicePolicy.flushes(urgent, urgentSpeech.size)
+        val flush = VoicePolicy.flushes(item.urgent, urgentSpeech.size)
         if (flush) urgentSpeech = emptyList()
         // The ledger ignores requestAudioFocus's result on purpose: safety
         // alerts must speak even when focus is denied (e.g. during a call),
         // and abandoning a never-granted request is harmless.
         startSeen = false
-        val speechId = "$SPEECH_ID${utteranceSeq++}"
+        val speechId = "${if (item.urgent) URGENT_SPEECH_ID else SPEECH_ID}${utteranceSeq++}"
         var rejected = false
         val enqueued =
             ledger.announce {
                 buildList {
                     var mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
                     // Right behind another alert the rider is already listening.
-                    if (chime && urgentSpeech.isEmpty()) {
+                    if (item.chime && urgentSpeech.isEmpty()) {
                         val chimeId = "twsp-chime-${utteranceSeq++}"
                         if (tts.playEarcon(EARCON_CHIME, mode, null, chimeId) == TextToSpeech.SUCCESS) add(chimeId)
                         mode = TextToSpeech.QUEUE_ADD
                     }
-                    if (tts.speak(text, mode, null, speechId) ==
-                        TextToSpeech.SUCCESS
-                    ) {
-                        add(speechId)
-                    } else {
-                        rejected = true
-                    }
+                    rejected = tts.speak(item.text, mode, null, speechId) != TextToSpeech.SUCCESS
+                    if (!rejected) add(speechId)
                 }
             }
         if (rejected) {
-            waiting.addLast(Waiting(text, chime, urgent, SystemClock.uptimeMillis()))
+            waiting.add(item)
             onEngineUnusable("the voice engine rejected an utterance")
             return
         }
-        if (urgent) urgentSpeech = urgentSpeech + speechId
+        if (item.urgent) urgentSpeech = urgentSpeech + speechId
         if (enqueued) armBackstop()
     }
 
@@ -336,19 +325,26 @@ class Announcer(
 
     /** The chime without any voice engine: "look up", when nothing can say what for. */
     private fun playChimeOurselves() {
+        // Two cameras announced on one fix: one chime, not two on top of each other.
+        if (ownChimeId?.let(ledger::isInFlight) == true) return
         val id = "twsp-own-${utteranceSeq++}"
+        ownChimeId = id
+        // Armed first: should the player throw below, focus is still given back.
+        armBackstop()
         runCatching {
             val player =
                 MediaPlayer.create(context, R.raw.chime, attributes, audioManager.generateAudioSessionId()) ?: return
+            ownChime?.release()
+            ownChime = player
             player.setOnCompletionListener {
                 ledger.complete(id)
                 it.release()
+                if (ownChime === it) ownChime = null
             }
             ledger.announce {
                 player.start()
                 listOf(id)
             }
-            armBackstop()
         }.onFailure { Log.e(TAG, "the fallback chime failed too", it) }
     }
 
@@ -362,16 +358,17 @@ class Announcer(
     }
 
     /**
-     * Suspends until the queue has drained — the engine is bound, nothing is
-     * waiting for it, and focus is back — or [timeoutMs] has passed. Lets a
-     * final announcement ("stopping detection") finish instead of being cut
-     * at a fixed delay, whatever the language or a cold engine's bind time.
+     * Suspends until everything has been said — nothing is waiting for the
+     * engine and focus is back — or [timeoutMs] has passed. Lets a final
+     * announcement ("stopping detection") finish instead of being cut at a
+     * fixed delay, whatever the language, a cold engine's bind time, or an
+     * engine that turned out dead on this very sentence and is bound again.
      */
     suspend fun awaitIdle(timeoutMs: Long) {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < deadline) {
-            // Without an engine there is nothing to wait for but the chime.
-            val nothingToCome = engine == Engine.FAILED || (engine == Engine.READY && waiting.isEmpty())
+            // After a second failure in a row the voice will not be back in time.
+            val nothingToCome = waiting.isEmpty || failures > 1
             if (nothingToCome && !ledger.isHolding) return
             delay(IDLE_POLL_MS)
         }
@@ -385,12 +382,14 @@ class Announcer(
             tts.stop()
             tts.shutdown()
         }
+        ownChime?.release()
         ledger.forceRelease()
     }
 
     companion object {
         private const val TAG = "Announcer"
         private const val SPEECH_ID = "twsp-say-"
+        private const val URGENT_SPEECH_ID = "${SPEECH_ID}urgent-"
         private const val EARCON_CHIME = "[twsp_chime]"
         private const val EARCON_ALL_CLEAR = "[twsp_all_clear]"
         private const val BACKSTOP_POLL_MS = 500L

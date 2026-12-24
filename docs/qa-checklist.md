@@ -55,6 +55,8 @@ unit-tested, but none of this has run on a device yet.
       Voice shows no warning and alerts speak with that voice.
 - [ ] Update or force-stop the voice app during a ride: the next alert plays
       at least the chime, and speech is back within a minute.
+- [ ] With every voice engine disabled (Android settings → Apps): one chime per
+      camera, and none in the minutes after it.
 - [ ] A tunnel longer than a minute: amber bubble and "GPS signal lost" in the
       notification after 8 s, one spoken notice after a minute, "GPS signal
       back" at the exit. Parked indoors: no spoken notice.

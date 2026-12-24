@@ -20,6 +20,14 @@ class VoicePolicyTest {
     }
 
     @Test
+    fun `everything one fix can bring is told`() {
+        // Three cameras of one junction and a zone ahead, one after the other.
+        for (alreadyInFlight in 1..VoicePolicy.MAX_CAMERAS_PER_FIX) {
+            assertFalse("$alreadyInFlight erased", VoicePolicy.flushes(urgent = true, urgentInFlight = alreadyInFlight))
+        }
+    }
+
+    @Test
     fun `a pile-up starts over with the newest`() {
         assertTrue(VoicePolicy.flushes(urgent = true, urgentInFlight = VoicePolicy.MAX_URGENT_IN_FLIGHT))
     }
