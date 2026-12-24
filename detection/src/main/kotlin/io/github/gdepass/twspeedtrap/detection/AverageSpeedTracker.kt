@@ -14,8 +14,9 @@ import kotlin.math.roundToInt
  * gantry (the normal case after a long tunnel), the first fix beyond the exit
  * closes the traversal with an average over length + overshoot, flagged
  * [AlertEvent.SectionExited.estimated]. A traversal can also end by U-turn
- * (fix behind the entry), by leaving the corridor (further from the entry
- * than length + margin), by a backwards clock jump, or by the timeout — so a
+ * (back out through the entry gantry), by leaving the corridor (further from
+ * the two gantries together than length + margin), by a backwards clock jump,
+ * or by the timeout — so a
  * missed exit never blocks the next section entry for long, and the entry
  * check re-runs on the same fix that closed a traversal (chained sections).
  *
@@ -40,26 +41,47 @@ class AverageSpeedTracker(
         val section: Section,
         val entry: Camera,
         val exit: Camera,
-        val entryTimeMs: Long,
+        var entryTimeMs: Long,
         /** Signed along-track offset of the entry fix from its gantry (negative = short of it). */
-        val entryAlongM: Double,
+        var entryAlongM: Double,
+        private var lastFix: Fix,
         var warned: Boolean = false,
     ) {
-        /** Straight-line entry→exit distance; the road is [Section.lengthM] long. */
-        private val chordM = GeoMath.distanceMeters(entry.lat, entry.lon, exit.lat, exit.lon)
-
         /**
-         * Road distance still to ride, from the straight-line distance to the
-         * exit. A curved section is longer than its chord (壽卡: 6.0 km of road
-         * on a 3.5 km chord), so projecting the straight-line remainder at
-         * the current speed would overstate the average by the same ratio and
-         * warn a rider holding exactly the limit. Scaling by length/chord is
-         * exact at both gantries and the only honest estimate in between.
+         * Road ridden past the entry gantry: speed × time from fix to fix, so
+         * it follows every bend and GPS jitter does not inflate it; a gap is
+         * bridged by its chord. Straight-line estimates failed on winding
+         * zones, where the road first leads away from the exit: 台2 瑞芳 read
+         * 61 km/h for a true 50.
          */
-        fun remainingRoadM(remainingM: Double): Double {
-            if (chordM < 1.0) return remainingM
-            return (remainingM * section.lengthM / chordM).coerceIn(0.0, section.lengthM)
+        var riddenM: Double = entryAlongM
+            private set
+
+        fun advance(fix: Fix) {
+            val dtS = (fix.timestampMs - lastFix.timestampMs) / 1000.0
+            riddenM +=
+                if (dtS <= ODOMETER_MAX_STEP_S) {
+                    (lastFix.speedMps + fix.speedMps) / 2.0 * dtS
+                } else {
+                    GeoMath.distanceMeters(lastFix.lat, lastFix.lon, fix.lat, fix.lon)
+                }
+            lastFix = fix
         }
+
+        /** Still short of the entry gantry: the crossing is yet to come. */
+        fun restartAt(
+            fix: Fix,
+            alongM: Double,
+        ) {
+            entryTimeMs = fix.timestampMs
+            entryAlongM = alongM
+            riddenM = alongM
+            lastFix = fix
+        }
+
+        /** Road still to ride: never less than the straight line to the exit,
+         * which also covers a phone that reports no speed. */
+        fun remainingRoadM(straightM: Double): Double = max(section.lengthM - riddenM, straightM)
     }
 
     /** Fixes inside an entry ball whose direction of travel is not yet known. */
@@ -133,8 +155,8 @@ class AverageSpeedTracker(
      * beyond ring × rearmFactor. Inside the entry ball the entry itself speaks.
      */
     private fun checkPreAlerts(fix: Fix): List<AlertEvent> {
-        sweepPreAlerted(fix)
         if (fix.accuracyM > ACCURACY_GATE_M) return emptyList()
+        sweepPreAlerted(fix)
         val travel = effectiveBearing(fix) ?: return emptyList()
         val ring =
             if (fix.speedMps * MPS_TO_KMH >= AlertEngine.HIGH_SPEED_THRESHOLD_KMH) {
@@ -242,36 +264,59 @@ class AverageSpeedTracker(
         elapsedS: Double,
     ): List<AlertEvent>? {
         val section = traversal.section
-        val remainingM = GeoMath.distanceMeters(fix.lat, fix.lon, traversal.exit.lat, traversal.exit.lon)
-        if (remainingM <= ENDPOINT_RADIUS_M) {
-            // The entry and exit fixes each sit up to a fix step (or, after a
-            // tunnel gap, up to 60 m) off their gantry. The distance actually
-            // ridden between the two fixes is the section length plus the
-            // signed along-track offsets; without them a 487 m tunnel exited
-            // 46 m late read 55 km/h for a true 60.
-            val riddenM = section.lengthM + alongAxis(traversal.exit, traversal, fix) - traversal.entryAlongM
-            return exitEvents(traversal, elapsedS, riddenM, overshootM = 0.0, estimated = false)
-        }
-        // First fix past the exit after a GPS gap (tunnel reacquisition). The
-        // gap gate keeps curved sections from tripping this under continuous
-        // coverage, where the exit ball itself is guaranteed to catch a fix.
-        if (passedExit(traversal, fix) && fix.timestampMs - lastGeometricFixMs >= OVERSHOOT_MIN_GAP_MS) {
-            return exitEvents(traversal, elapsedS, section.lengthM + remainingM, remainingM, estimated = true)
-        }
+        traversal.advance(fix)
         val distFromEntryM = GeoMath.distanceMeters(fix.lat, fix.lon, traversal.entry.lat, traversal.entry.lon)
-        // Corridor bound, safe on curves: every point of the section road is
-        // within lengthM of the entry *and* of the exit by road, so its
-        // straight-line distances sum to at most lengthM. Outside that
-        // ellipse the rider has left the section (turned off after the
-        // portal) — the old entry-only bound let a 8 km section linger for
-        // 9 km of unrelated riding.
-        if (behindEntry(traversal, fix, distFromEntryM) ||
-            distFromEntryM + remainingM > section.lengthM + CORRIDOR_MARGIN_M
-        ) {
-            return abandon()
+        val remainingM = GeoMath.distanceMeters(fix.lat, fix.lon, traversal.exit.lat, traversal.exit.lon)
+        val entryAlongM = alongAxis(traversal.entry, traversal, fix)
+        val shortOfEntry = distFromEntryM <= ENDPOINT_RADIUS_M && entryAlongM < 0.0
+        return when {
+            // Back out through the entry gantry: a U-turn. Position alone
+            // cannot tell (on 北宜 and 台2 the road itself curls more than
+            // 250 m behind its own entry gantry); crossing it backwards can.
+            shortOfEntry && headingAgainstEntry(traversal, fix) -> abandon()
+            // Not at the gantry yet: a red light in front of it is not part
+            // of the enforced time, so the clock starts at the crossing.
+            shortOfEntry && traversal.riddenM < ENDPOINT_RADIUS_M -> {
+                traversal.restartAt(fix, entryAlongM)
+                emptyList()
+            }
+            remainingM <= ENDPOINT_RADIUS_M -> {
+                // The entry and exit fixes each sit up to a fix step (or, after a
+                // tunnel gap, up to 60 m) off their gantry. The distance actually
+                // ridden between the two fixes is the section length plus the
+                // signed along-track offsets; without them a 487 m tunnel exited
+                // 46 m late read 55 km/h for a true 60.
+                val riddenM = section.lengthM + alongAxis(traversal.exit, traversal, fix) - traversal.entryAlongM
+                exitEvents(traversal, elapsedS, riddenM, overshootM = 0.0, estimated = false)
+            }
+            reappearedPastExit(traversal, fix, remainingM) ->
+                exitEvents(traversal, elapsedS, section.lengthM + remainingM, remainingM, estimated = true)
+            // Corridor bound, safe on curves: every point of the section road is
+            // within lengthM of the entry *and* of the exit by road, so its
+            // straight-line distances sum to at most lengthM. Outside that
+            // ellipse the rider has left the section (turned off after the
+            // portal) — the old entry-only bound let a 8 km section linger for
+            // 9 km of unrelated riding.
+            distFromEntryM + remainingM > section.lengthM + CORRIDOR_MARGIN_M -> abandon()
+            else -> overPaceEvents(traversal, fix, elapsedS, remainingM)
         }
-        return overPaceEvents(traversal, fix, elapsedS, remainingM)
     }
+
+    /**
+     * First fix past the exit after a GPS gap (tunnel reacquisition). The gap
+     * gate keeps curved sections from tripping this under continuous coverage,
+     * where the exit ball itself is guaranteed to catch a fix; the odometer
+     * keeps a short gap in the middle of a winding section, where the road
+     * runs beyond the exit gantry's plane, from passing for the exit.
+     */
+    private fun reappearedPastExit(
+        traversal: Traversal,
+        fix: Fix,
+        remainingM: Double,
+    ): Boolean =
+        fix.timestampMs - lastGeometricFixMs >= OVERSHOOT_MIN_GAP_MS &&
+            traversal.riddenM - remainingM >= traversal.section.lengthM * OVERSHOOT_MIN_RIDDEN &&
+            passedExit(traversal, fix)
 
     /** Signed distance of [fix] past [gantry] along the gantry's axis
      * (negative = still short of it); the entry→exit bearing stands in for
@@ -311,22 +356,13 @@ class AverageSpeedTracker(
         return AlertEngine.angularDifference(toFix, travelBearing) < HALF_PLANE_DEG
     }
 
-    private fun behindEntry(
+    private fun headingAgainstEntry(
         traversal: Traversal,
         fix: Fix,
-        distFromEntryM: Double,
     ): Boolean {
-        if (distFromEntryM <= BACKWARD_ABANDON_M) return false
-        val travelBearing =
-            traversal.entry.bearingDeg
-                ?: GeoMath.bearingDegrees(
-                    traversal.entry.lat,
-                    traversal.entry.lon,
-                    traversal.exit.lat,
-                    traversal.exit.lon,
-                )
-        val toFix = GeoMath.bearingDegrees(traversal.entry.lat, traversal.entry.lon, fix.lat, fix.lon)
-        return AlertEngine.angularDifference(toFix, travelBearing) > HALF_PLANE_DEG
+        val travel = effectiveBearing(fix) ?: return false
+        val axis = traversal.entry.bearingDeg ?: chordBearing(traversal)
+        return AlertEngine.angularDifference(travel, axis) > HALF_PLANE_DEG
     }
 
     private fun overPaceEvents(
@@ -483,7 +519,7 @@ class AverageSpeedTracker(
             } else {
                 0.0
             }
-        active = Traversal(section, chosen, exit, startMs, entryAlongM)
+        active = Traversal(section, chosen, exit, startMs, entryAlongM, fix)
         return listOf(AlertEvent.SectionEntered(section))
     }
 
@@ -530,8 +566,11 @@ class AverageSpeedTracker(
         const val MIN_AVG_ANNOUNCE_KMH = 5
         const val MAX_AVG_ANNOUNCE_KMH = 250
 
-        /** U-turn detection: behind the entry half-plane by more than this. Generous for hairpins near portals. */
-        const val BACKWARD_ABANDON_M = 250.0
+        /** Share of the section to have ridden (gap chords included) before a fix counts as past the exit. */
+        const val OVERSHOOT_MIN_RIDDEN = 0.85
+
+        /** Longer than this between two fixes is a gap: speed says nothing about it, the chord does. */
+        const val ODOMETER_MAX_STEP_S = 3.0
         const val CORRIDOR_MARGIN_M = 1_000.0
         const val HALF_PLANE_DEG = 90.0
 

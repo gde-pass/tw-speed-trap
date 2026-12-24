@@ -473,5 +473,211 @@ class AlertEngineTest {
         )
     }
 
+    // ---- curves: the camera after the bend ---------------------------------
+
+    /** East/north metres from the camera. */
+    private class Point(
+        val eastM: Double,
+        val northM: Double,
+    )
+
+    /**
+     * A road that runs straight, turns right by [turnDeg] on [radiusM], then
+     * passes the camera [afterM] past the end of the bend, heading south.
+     */
+    private fun bendTowardsCamera(
+        turnDeg: Double,
+        radiusM: Double,
+        afterM: Double,
+        speedKmh: Double,
+    ): List<Pair<Fix, Double>> {
+        val turn = Math.toRadians(turnDeg)
+        val arcM = turn * radiusM
+        val lengthM = 600.0 + arcM + afterM
+        val speedMps = speedKmh / 3.6
+
+        // Walked backwards from the camera: heading 180 at the pole.
+        fun at(beforeM: Double): Pair<Point, Double> {
+            val inArc = (beforeM - afterM).coerceIn(0.0, arcM) / radiusM
+            val straight = (beforeM - afterM - arcM).coerceAtLeast(0.0)
+            val heading = Math.PI - inArc
+            val north = minOf(beforeM, afterM) + radiusM * kotlin.math.sin(inArc) - straight * kotlin.math.cos(heading)
+            val east = radiusM * (1 - kotlin.math.cos(inArc)) * -1.0 - straight * kotlin.math.sin(heading)
+            return Point(east, north) to Math.toDegrees(heading)
+        }
+        return generateSequence(lengthM) { it - speedMps }
+            .takeWhile { it > -50.0 }
+            .mapIndexed { second, beforeM ->
+                val (point, heading) = at(maxOf(beforeM, 0.0))
+                fix(
+                    lat = camera.lat + (point.northM + minOf(beforeM, 0.0)) * degPerMeterLat,
+                    lon = camera.lon + point.eastM * degPerMeterLon,
+                    speedKmh = speedKmh,
+                    bearing = (heading + 360.0) % 360.0,
+                    timeMs = second * 1000L,
+                ) to beforeM
+            }.toList()
+    }
+
+    @Test
+    fun `a camera after a bend is announced in time at 90 kmh`() {
+        // 90 km/h is 25 m/s. Before the bend rule the 120 to 180 degree bends
+        // left 6 s, and a tag 45 degrees off its road 2.5 s.
+        val scenarios =
+            listOf(60.0, 90.0, 120.0, 150.0, 180.0).flatMap { turnDeg ->
+                listOf(100.0 to 20.0, 100.0 to 100.0, 150.0 to 20.0, 150.0 to 100.0).map { turnDeg to it }
+            }
+        for ((turnDeg, road) in scenarios) {
+            val (radiusM, afterM) = road
+            for (enforced in listOf(180.0, null)) {
+                val engine = AlertEngine(listOf(camera.copy(bearingDeg = enforced)))
+                val announcedM =
+                    bendTowardsCamera(turnDeg, radiusM, afterM, 90.0)
+                        .first { (fix, _) -> engine.onFix(fix).any { it is AlertEvent.CameraAhead } }
+                        .second
+                assertTrue(
+                    announcedM / 25.0 >= 8.0,
+                    "$turnDeg° bend, radius $radiusM m, camera $afterM m after it, enforced $enforced: $announcedM m",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a cross street does not alert at town speed`() {
+        // Eastbound at 50 km/h, crossing the camera's road 200 m upstream of it.
+        val engine = AlertEngine(listOf(camera))
+        for (eastM in -250..250 step 14) {
+            val events =
+                engine.onFix(
+                    fix(
+                        lat = camera.lat + 200 * degPerMeterLat,
+                        lon = camera.lon + eastM * degPerMeterLon,
+                        speedKmh = 50.0,
+                        bearing = 85.0,
+                    ),
+                )
+            assertTrue(events.isEmpty(), "cross traffic at $eastM m must stay quiet, got $events")
+        }
+    }
+
+    @Test
+    fun `a hairpin past a bearingless camera alerts again on the leg that reaches it`() {
+        // First leg north, 60 m west of the camera; hairpin 150 m beyond it;
+        // second leg back south through the camera.
+        val engine = AlertEngine(listOf(camera.copy(bearingDeg = null)))
+        val events = mutableListOf<Pair<AlertEvent, Double>>()
+        var second = 0L
+
+        fun ride(
+            northM: Double,
+            eastM: Double,
+            bearing: Double,
+        ) {
+            val fix =
+                fix(
+                    lat = camera.lat + northM * degPerMeterLat,
+                    lon = camera.lon + eastM * degPerMeterLon,
+                    speedKmh = 40.0,
+                    bearing = bearing,
+                    timeMs = second++ * 1000L,
+                )
+            engine.onFix(fix).forEach { events += it to northM }
+        }
+        for (north in -500..150 step 11) ride(north.toDouble(), -60.0, 0.0)
+        ride(170.0, -45.0, 60.0)
+        ride(175.0, -20.0, 120.0)
+        for (north in 160 downTo -300 step 11) ride(north.toDouble(), 0.0, 180.0)
+
+        val alerts = events.filter { it.first is AlertEvent.CameraAhead }.map { it.second }
+        assertEquals(2, alerts.size, "one on each leg, got $events")
+        assertTrue(alerts[1] in 90.0..150.0, "again on the second leg, well before the pole: ${alerts[1]}")
+        assertTrue(events.last().first is AlertEvent.AllClear, "clear only once really passed, got $events")
+    }
+
+    @Test
+    fun `riding on after a pass never alerts again`() {
+        for (bearing in listOf(180.0, null)) {
+            val engine = AlertEngine(listOf(camera.copy(bearingDeg = bearing)))
+            val events = (400 downTo -900 step 16).flatMap { engine.onFix(fix(camera.lat + it * degPerMeterLat)) }
+            assertEquals(1, events.count { it is AlertEvent.CameraAhead })
+            assertEquals(1, events.count { it is AlertEvent.AllClear })
+        }
+    }
+
+    @Test
+    fun `turning round after a pass alerts only a camera that enforces both ways`() {
+        for ((bearing, alerts) in listOf(180.0 to 1, null to 2)) {
+            val engine = AlertEngine(listOf(camera.copy(bearingDeg = bearing)))
+            val out = (400 downTo -200 step 16).flatMap { engine.onFix(fix(camera.lat + it * degPerMeterLat)) }
+            val back =
+                (-200..400 step 16).flatMap { engine.onFix(fix(camera.lat + it * degPerMeterLat, bearing = 0.0)) }
+            assertEquals(alerts, (out + back).count { it is AlertEvent.CameraAhead }, "camera bearing $bearing")
+        }
+    }
+
+    @Test
+    fun `a turn inside the ring does not clear a bearingless camera still ahead`() {
+        // The road jogs west for 60 m, 200 m before the camera, then goes on.
+        val engine = AlertEngine(listOf(camera.copy(bearingDeg = null)))
+        val before = (400 downTo 200 step 16).flatMap { engine.onFix(fix(camera.lat + it * degPerMeterLat)) }
+        val jog =
+            (0..60 step 14).flatMap {
+                engine.onFix(
+                    fix(camera.lat + 200 * degPerMeterLat, bearing = 268.0, lon = camera.lon - it * degPerMeterLon),
+                )
+            }
+        assertEquals(1, before.count { it is AlertEvent.CameraAhead })
+        assertTrue(jog.isEmpty(), "the camera is 200 m ahead by road, got $jog")
+        assertTrue(engine.activeAlert != null)
+    }
+
+    // ---- start-up, order, outliers -----------------------------------------
+
+    @Test
+    fun `an alert given while parked is given again when riding off`() {
+        val engine = AlertEngine(listOf(camera))
+        val lat = camera.lat + 280 * degPerMeterLat
+        val parked =
+            (0..60).flatMap { engine.onFix(fix(lat, speedKmh = 0.0, bearing = null, timeMs = it * 1000L)) }
+        assertEquals(1, parked.count { it is AlertEvent.CameraAhead })
+        val moving =
+            (1..10).flatMap {
+                engine.onFix(fix(lat - it * 8 * degPerMeterLat, speedKmh = 30.0, timeMs = (60 + it) * 1000L))
+            }
+        assertEquals(1, moving.count { it is AlertEvent.CameraAhead }, "the rider needs it now, got $moving")
+    }
+
+    @Test
+    fun `an alert just heard is not repeated when riding off`() {
+        val engine = AlertEngine(listOf(camera))
+        val lat = camera.lat + 280 * degPerMeterLat
+        val events =
+            (0..3).flatMap { engine.onFix(fix(lat, speedKmh = 0.0, bearing = null, timeMs = it * 1000L)) } +
+                (1..10).flatMap {
+                    engine.onFix(fix(lat - it * 8 * degPerMeterLat, speedKmh = 30.0, timeMs = (3 + it) * 1000L))
+                }
+        assertEquals(1, events.count { it is AlertEvent.CameraAhead })
+    }
+
+    @Test
+    fun `cameras entering the ring together are announced nearest first`() {
+        val far = camera.copy(id = "a-far", lat = camera.lat - 60 * degPerMeterLat)
+        val engine = AlertEngine(listOf(far, camera))
+        val events = engine.onFix(fix(camera.lat + 200 * degPerMeterLat))
+        assertEquals(listOf("cam1", "a-far"), events.map { (it as AlertEvent.CameraAhead).camera.id })
+    }
+
+    @Test
+    fun `one wild fix neither re-arms nor clears a camera`() {
+        val engine = AlertEngine(listOf(camera))
+        assertEquals(1, engine.onFix(fix(camera.lat + 250 * degPerMeterLat)).size)
+        for (outlierM in listOf(700, 1700)) {
+            val outlier = engine.onFix(fix(camera.lat + outlierM * degPerMeterLat, accuracy = 400.0))
+            assertTrue(outlier.isEmpty(), "a 400 m-accuracy fix decides nothing, got $outlier")
+        }
+        assertTrue(engine.onFix(fix(camera.lat + 230 * degPerMeterLat)).isEmpty(), "must not announce it twice")
+    }
+
     private val degPerMeterLon = 1.0 / 101_560.0
 }

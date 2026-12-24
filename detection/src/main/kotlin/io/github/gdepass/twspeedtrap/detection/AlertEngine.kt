@@ -1,6 +1,7 @@
 package io.github.gdepass.twspeedtrap.detection
 
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -33,12 +34,17 @@ data class EngineConfig(
  * last seen at speed within [BEARING_MEMORY_MS] while crawling or stopped —
  * so queuing at a red light does not fail open onto the opposite-direction
  * camera of the same junction. Only a rider with no recent bearing at all
- * (start-up) is alerted regardless of direction.
+ * (start-up) is alerted regardless of direction; those alerts do not count
+ * once the direction is known ([reconsiderAfterUnknownDirection]).
  *
  * A camera fires only while it is still ahead: a camera that enforces a
  * direction is "passed" once the rider is downstream of it along that axis
  * (position only, so a hairpin apex cannot fake a pass), a bearingless
  * camera once it falls into the rear half-plane of the travel bearing.
+ *
+ * A pass is a guess on a winding road: the camera on the next leg of a
+ * hairpin goes by abeam first and is ridden towards afterwards. So a passed
+ * camera the rider closes in on again ([REAPPROACH_M]) alerts again.
  */
 class AlertEngine(
     cameras: List<Camera>,
@@ -57,22 +63,36 @@ class AlertEngine(
 
     private val index = GridIndex(cameras)
 
-    /** Fired cameras that must not re-fire, with the ring distance that fired:
-     * re-arm distance is computed from that ring, not the current speed band,
-     * or braking through 100 km/h would shrink the ring and re-alert. */
-    private val disarmed = HashMap<String, Double>()
+    /** A camera that must not re-fire. Its re-arm distance is computed from
+     * the ring that fired, not the current speed band, or braking through
+     * 100 km/h would shrink the ring and re-alert. */
+    private class Fired(
+        val ringM: Double,
+    ) {
+        /** How far the rider has got since passing it; null while it is still ahead. */
+        var farthestSincePassM: Double? = null
+    }
+
+    private val disarmed = HashMap<String, Fired>()
 
     /** Fired cameras not yet passed, each with its closest approach so far. */
     private class PendingPass(
         val camera: Camera,
         var minDistanceM: Double,
-    )
+        val firedAtMs: Long,
+    ) {
+        /** Gets its first pass check on the fix after the one that fired it. */
+        var firedOnThisFix = true
+    }
 
     private val pendingPasses = LinkedHashMap<String, PendingPass>()
     private val sectionTracker = AverageSpeedTracker(cameras, sections, config)
     private val sectionsEnabled = CameraType.SECTION in config.enabledTypes
     private var lastReliableBearingDeg: Double? = null
     private var lastReliableBearingTimeMs: Long = Long.MIN_VALUE
+
+    /** No direction was known on the last fix: start-up, or a stop longer than the bearing memory. */
+    private var directionWasUnknown = false
 
     /** Distance to the nearest relevant camera, for the UI. */
     var nearestCamera: Pair<Camera, Double>? = null
@@ -90,6 +110,8 @@ class AlertEngine(
 
     fun onFix(fix: Fix): List<AlertEvent> {
         updateBearingMemory(fix)
+        reconsiderAfterUnknownDirection(fix)
+        sweepDisarmed(fix)
         val events = ArrayList<AlertEvent>(1)
         val alertDistance =
             if (fix.speedMps * 3.6 >= HIGH_SPEED_THRESHOLD_KMH) {
@@ -104,27 +126,71 @@ class AlertEngine(
             if (nearest == null || distance < nearest.second) nearest = camera to distance
         }
         nearestCamera = nearest
-        sweepDisarmed(fix)
+        // The index returns cells, not distances: two cameras entering the
+        // ring on one fix must be announced nearest first.
+        if (events.size > 1) events.sortBy { (it as AlertEvent.CameraAhead).distanceM }
         trackActiveAlert(fix, events)
         if (sectionsEnabled) events.addAll(sectionTracker.onFix(fix))
         return events
     }
 
     /**
-     * Re-arms fired cameras the index no longer returns. [evaluate] re-arms
-     * only cameras within the index coverage, so a camera left behind in one
-     * jump (tunnel, GPS outage, a 1 km gap between fixes) would otherwise
-     * stay disarmed for the rest of the ride and never fire on the way back.
+     * Moving off after start-up or a long stop. What was announced then went
+     * to a parked rider, whatever the direction, possibly minutes ago: it must
+     * not use up the alert of the camera really ahead (one start in seven rode
+     * past a camera in silence). Everything fired and not yet passed is judged
+     * again now that the direction is known.
+     */
+    private fun reconsiderAfterUnknownDirection(fix: Fix) {
+        if (effectiveBearing(fix) == null) {
+            directionWasUnknown = true
+            return
+        }
+        if (!directionWasUnknown) return
+        directionWasUnknown = false
+        val iterator = pendingPasses.values.iterator()
+        while (iterator.hasNext()) {
+            val pending = iterator.next()
+            if (fix.timestampMs - pending.firedAtMs < RECENT_ALERT_MS) continue
+            disarmed.remove(pending.camera.id)
+            iterator.remove()
+        }
+    }
+
+    /**
+     * Re-arms fired cameras by distance alone, before any direction filter (a
+     * rider who turns away after firing must not leave the camera disarmed
+     * forever) and beyond the index coverage (a camera left behind in one
+     * jump — tunnel, GPS outage — must fire on the way back).
      */
     private fun sweepDisarmed(fix: Fix) {
-        if (disarmed.isEmpty()) return
+        if (disarmed.isEmpty() || fix.accuracyM > ACCURACY_GATE_M) return
         val iterator = disarmed.entries.iterator()
         while (iterator.hasNext()) {
-            val (id, firedRingM) = iterator.next()
+            val (id, fired) = iterator.next()
             val camera = index.byId(id) ?: continue
             val distance = GeoMath.distanceMeters(fix.lat, fix.lon, camera.lat, camera.lon)
-            if (distance > firedRingM * config.rearmFactor) iterator.remove()
+            if (distance > fired.ringM * config.rearmFactor) iterator.remove()
         }
+    }
+
+    /**
+     * Does the road lead back to a camera already passed? True once the rider,
+     * moving, has closed [REAPPROACH_M] on it since the farthest point after
+     * the pass. [isCandidate] then still has to agree on the direction, so the
+     * oncoming lane of a one-way camera stays quiet.
+     */
+    private fun closesInAgain(
+        fired: Fired,
+        fix: Fix,
+        distance: Double,
+    ): Boolean {
+        val farthest = max(fired.farthestSincePassM ?: return false, distance)
+        if (fix.accuracyM > ACCURACY_GATE_M) return false
+        fired.farthestSincePassM = farthest
+        return fix.speedMps >= config.minSpeedForBearingMps &&
+            farthest - distance >= REAPPROACH_M &&
+            distance >= REAPPROACH_MIN_DISTANCE_M
     }
 
     /** Keeps [activeAlert] on the nearest fired-but-not-passed camera and emits
@@ -134,14 +200,9 @@ class AlertEngine(
         fix: Fix,
         events: MutableList<AlertEvent>,
     ) {
-        // A camera fired on this very fix gets its first pass check on the
-        // next one: a null-bearing camera alerting from behind (fail-safe)
-        // must not fire and clear in the same breath.
-        val firedNow = HashSet<String>()
         for (event in events) {
             if (event is AlertEvent.CameraAhead) {
-                pendingPasses[event.camera.id] = PendingPass(event.camera, event.distanceM)
-                firedNow.add(event.camera.id)
+                pendingPasses[event.camera.id] = PendingPass(event.camera, event.distanceM, fix.timestampMs)
             }
         }
         if (pendingPasses.isEmpty()) {
@@ -154,8 +215,13 @@ class AlertEngine(
         while (iterator.hasNext()) {
             val pending = iterator.next()
             val distance = GeoMath.distanceMeters(fix.lat, fix.lon, pending.camera.lat, pending.camera.lon)
-            if (pending.camera.id !in firedNow && isPassed(fix, pending, distance)) {
+            // A null-bearing camera alerting from behind (fail-safe) must not
+            // fire and clear in the same breath.
+            val justFired = pending.firedOnThisFix
+            pending.firedOnThisFix = false
+            if (!justFired && isPassed(fix, pending, distance)) {
                 iterator.remove()
+                disarmed[pending.camera.id]?.farthestSincePassM = distance
                 lastPassed = pending.camera
             } else if (nearest == null || distance < nearest.second) {
                 nearest = pending.camera to distance
@@ -176,16 +242,30 @@ class AlertEngine(
         when {
             // Far beyond any alert ring the camera is unambiguously not
             // ahead: forget it even on untrusted fixes, or a pending pass
-            // could stick forever through persistently poor accuracy.
-            distance > PASS_FORGET_DISTANCE_M -> true
+            // could stick forever through persistently poor accuracy. "Far"
+            // even at the near edge of the fix's error circle, though: one
+            // 1.7 km outlier must not clear a camera 200 m ahead.
+            distance - fix.accuracyM > PASS_FORGET_DISTANCE_M -> true
             fix.accuracyM > ACCURACY_GATE_M -> false
-            isBehind(fix, pending.camera, distance) -> true
+            isBehind(fix, pending.camera, distance) ->
+                pending.camera.bearingDeg != null || isReceding(pending, distance)
             fix.speedMps < config.minSpeedForBearingMps -> false
             else -> {
                 pending.minDistanceM = min(pending.minDistanceM, distance)
                 distance > pending.minDistanceM + PASS_CLEAR_MARGIN_M
             }
         }
+
+    /** A bearingless camera is "behind" by heading alone, and any turn inside
+     * the ring points away from one still ahead by road: it is passed only
+     * once it also recedes. */
+    private fun isReceding(
+        pending: PendingPass,
+        distance: Double,
+    ): Boolean {
+        pending.minDistanceM = min(pending.minDistanceM, distance)
+        return distance > pending.minDistanceM + BEARINGLESS_CLEAR_MARGIN_M
+    }
 
     /** Returns the distance when the camera is relevant to this fix, else null. */
     private fun evaluate(
@@ -197,17 +277,14 @@ class AlertEngine(
         // Section endpoints are announced by the AverageSpeedTracker, not as point cameras.
         if (camera.type == CameraType.SECTION || camera.type !in config.enabledTypes) return null
         val distance = GeoMath.distanceMeters(fix.lat, fix.lon, camera.lat, camera.lon)
-        val firedRingM = disarmed[camera.id]
-        if (firedRingM != null) {
-            // Re-arm is checked before the bearing filter: a rider who turns
-            // away after firing must not leave the camera disarmed forever.
-            if (distance > firedRingM * config.rearmFactor) disarmed.remove(camera.id)
+        val fired = disarmed[camera.id]
+        if (fired != null && !closesInAgain(fired, fix, distance)) {
             // A just-passed camera is "next" only while it is still ahead.
             return if (isAhead(fix, camera)) distance else null
         }
         if (!isCandidate(fix, camera, distance)) return null
         if (distance <= alertDistance) {
-            disarmed[camera.id] = alertDistance
+            disarmed[camera.id] = Fired(alertDistance)
             val speedKmh = (fix.speedMps * 3.6).roundToInt()
             val overLimit =
                 camera.speedLimitKmh != null &&
@@ -274,7 +351,11 @@ class AlertEngine(
      * On a bend inside the ring the heading can be 45–90° off the enforced
      * direction while the rider is plainly upstream on the camera's own
      * axis; that still counts, so the alert is not postponed to the last
-     * 100 m. Oncoming traffic (heading opposite) never matches either way.
+     * 100 m. Beyond 90° (a sweeping bend or a hairpin) it counts at road
+     * speed only and while closing in on the camera: there the last quarter
+     * turn is six seconds, whereas in town it would alert every cross street.
+     * Oncoming traffic has the camera behind it once upstream, and never
+     * matches either way.
      */
     private fun bearingMatches(
         fix: Fix,
@@ -283,14 +364,12 @@ class AlertEngine(
         val enforced = camera.bearingDeg ?: return true
         val travel = effectiveBearing(fix) ?: return true
         val headingOff = angularDifference(travel, enforced)
-        return when {
-            headingOff <= config.bearingToleranceDeg -> true
-            headingOff > AHEAD_HALF_PLANE_DEG -> false
-            else -> {
-                val toCamera = GeoMath.bearingDegrees(fix.lat, fix.lon, camera.lat, camera.lon)
-                angularDifference(toCamera, enforced) <= config.bearingToleranceDeg
-            }
-        }
+        if (headingOff <= config.bearingToleranceDeg) return true
+        val toCamera = GeoMath.bearingDegrees(fix.lat, fix.lon, camera.lat, camera.lon)
+        val upstream = angularDifference(toCamera, enforced) <= config.bearingToleranceDeg
+        val roundingBend =
+            fix.speedMps >= BEND_MIN_SPEED_MPS && angularDifference(travel, toCamera) <= CLOSING_IN_DEG
+        return upstream && (headingOff <= AHEAD_HALF_PLANE_DEG || roundingBend)
     }
 
     private fun updateBearingMemory(fix: Fix) {
@@ -328,6 +407,27 @@ class AlertEngine(
 
         /** A bearing seen at speed stays trustworthy this long while crawling or stopped. */
         const val BEARING_MEMORY_MS = 120_000L
+
+        /** A bearingless camera in the rear half-plane clears once this much farther than the closest approach. */
+        const val BEARINGLESS_CLEAR_MARGIN_M = 30.0
+
+        /** An alert this young was heard by the rider now moving off; an older one is given again. */
+        const val RECENT_ALERT_MS = 10_000L
+
+        /** Closing this much on a camera already passed means the road leads back
+         * to it. Well above GPS jitter, short enough to speak before a hairpin's
+         * second leg reaches the camera. */
+        const val REAPPROACH_M = 40.0
+
+        /** …and closer than this the sentence would only end behind the camera. */
+        const val REAPPROACH_MIN_DISTANCE_M = 30.0
+
+        /** From this speed a bend of more than 90° before the camera is worth
+         * anticipating; below it the last quarter turn leaves time enough. */
+        const val BEND_MIN_SPEED_MPS = 60.0 / 3.6
+
+        /** The rider is getting closer to a camera within this angle of the travel bearing. */
+        const val CLOSING_IN_DEG = 75.0
 
         /** Beyond this distance a pending pass is forgotten regardless of fix quality. */
         const val PASS_FORGET_DISTANCE_M = 1_500.0
