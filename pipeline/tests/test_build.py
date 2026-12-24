@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from twsp_pipeline import cli, raw_store
+from twsp_pipeline import cli, raw_store, watch
 from twsp_pipeline.fetch import FetchError
 
 HEADER = "CityName,RegionName,Address,DeptNm,BranchNm,Longitude,Latitude,direct,limit\n"
@@ -128,3 +128,12 @@ def test_raw_store_round_trip(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["e-land-fixed.csv", "index.json"]
     assert raw_store.load(tmp_path, "gov.tw:1") is None
     assert raw_store.load(None, "gov.tw:1") is None
+
+
+@pytest.mark.parametrize("command", [cli.main, watch.main])
+def test_help_can_be_printed(command, capsys, monkeypatch):
+    # A bare % in a help text: Python 3.14 (GitHub's) refuses to start, older ones crash on --help.
+    monkeypatch.setattr("sys.argv", ["command", "--help"])
+    with pytest.raises(SystemExit) as stop:
+        command()
+    assert stop.value.code == 0 and "usage:" in capsys.readouterr().out
