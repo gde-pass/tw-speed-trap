@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -48,6 +49,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             TwSpeedTrapTheme {
                 val navController = rememberNavController()
+                // dropUnlessResumed: a second tap on "back" while the screen
+                // fades out would pop the main screen too and leave the app
+                // blank.
                 NavHost(navController = navController, startDestination = "main") {
                     composable("main") {
                         MainScreen(
@@ -57,15 +61,15 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("settings") {
                         SettingsScreen(
-                            onBack = { navController.popBackStack() },
+                            onBack = dropUnlessResumed { navController.popBackStack() },
                             onOpenAbout = { navController.navigate("about") },
                         )
                     }
                     composable("map") {
-                        MapScreen(onBack = { navController.popBackStack() })
+                        MapScreen(onBack = dropUnlessResumed { navController.popBackStack() })
                     }
                     composable("about") {
-                        AboutScreen(onBack = { navController.popBackStack() })
+                        AboutScreen(onBack = dropUnlessResumed { navController.popBackStack() })
                     }
                 }
             }

@@ -116,7 +116,7 @@ class DbUpdater(
             if (!sqliteValid(tmp, manifest)) {
                 return UpdateResult.Failed("downloaded database failed validation", permanent = true)
             }
-            if (!tmp.renameTo(target)) return UpdateResult.Failed("could not replace database file")
+            if (!repository.install(tmp)) return UpdateResult.Failed("could not replace database file")
         } finally {
             tmp.delete()
         }

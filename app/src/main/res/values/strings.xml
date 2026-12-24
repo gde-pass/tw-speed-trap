@@ -17,6 +17,7 @@
     <!-- Permission onboarding -->
     <string name="perm_location_title">Location access</string>
     <string name="perm_location_body">Needed to know your position and speed. Your location never leaves this phone.</string>
+    <string name="perm_location_precise_body">Approximate location cannot tell which camera is ahead. Choose “Precise” to receive alerts.</string>
     <string name="perm_location_grant">Grant location</string>
     <string name="perm_background_title">Background location</string>
     <string name="perm_background_body">Keeps alerts working with the screen off or while Google Maps is in front. Choose “Allow all the time”.</string>
@@ -47,6 +48,9 @@
     <string name="alert_mobile_camera">Mobile camera, %1$d metres</string>
     <string name="alert_location_off">Location turned off, alerts disabled</string>
     <string name="alert_location_on">Location restored</string>
+    <string name="alert_gps_lost">GPS signal lost, no alerts</string>
+    <string name="alert_gps_back">GPS signal back</string>
+    <string name="alert_blind_stopped">No GPS for 45 minutes, stopping detection</string>
     <string name="alert_with_warning">%1$s. Slow down!</string>
     <string name="alert_section_ahead">Average speed zone in %1$d metres, limit %2$d</string>
     <string name="alert_section_entered">Average speed zone, limit %1$d</string>
@@ -79,7 +83,9 @@
     <string name="notif_autostart_channel">Auto-start</string>
     <string name="notif_attention_channel">Detection problems</string>
     <string name="notif_autostart_title">Bluetooth connected</string>
+    <string name="notif_restart_title">Detection is not running</string>
     <string name="notif_autostart_text">Tap to start detection</string>
+    <string name="notif_location_permission_lost">Detection stopped: location permission missing. Open the app to grant it.</string>
     <string name="notif_location_off">Location off — no alerts</string>
     <string name="settings_bt_permission_missing">Bluetooth permission missing — auto-start cannot work.</string>
     <string name="settings_bt_permission_grant">Grant Bluetooth permission</string>
@@ -90,6 +96,13 @@
     <string name="type_section">Average-speed sections</string>
     <string name="type_tech">Tech enforcement</string>
     <string name="type_other">Other</string>
+
+    <!-- One camera, in "%1$s in 300 m" -->
+    <string name="camera_fixed">Fixed camera</string>
+    <string name="camera_mobile">Mobile camera</string>
+    <string name="camera_red_light">Red-light camera</string>
+    <string name="camera_section">Average-speed zone</string>
+    <string name="camera_tech">Behavior camera</string>
     <string name="settings_data">Camera database</string>
     <string name="data_version_info">Version %1$s · %2$s cameras</string>
     <string name="settings_auto_update">Automatic weekly update</string>
@@ -111,7 +124,7 @@
     <string name="about_attribution_title">Data attribution</string>
     <string name="about_attribution_body">Camera locations come from Taiwanese government open data (data.gov.tw) and county open-data portals, released under the Open Government Data License v1.0 (政府資料開放授權條款—第1版). Dataset ids: %1$s. Portals: %2$s.</string>
     <!-- Every dataset the pipeline ingests (pipeline/src/twsp_pipeline/cli.py DATASETS); a pipeline test keeps this in sync. -->
-    <string name="about_attribution_datasets" translatable="false">7320, 13940, 100856, 130111, 25935, 178168, 135957, 170673, 176549, 176558, 176560, 176561, 176555, 177827, 172905, 178085, 178086, 178159, 156415, 172940, 172174, 159972, 178144, 178121, 83881, 27969, 109336, 173211, 178734, 38357, 100855, 126156, 164507, 53645, 139129, 177297</string>
+    <string name="about_attribution_datasets" translatable="false">7320, 13940, 100856, 130111, 25935, 178168, 135957, 170673, 176549, 176558, 176560, 176561, 176555, 177827, 172905, 178358, 178357, 178159, 156415, 172940, 172174, 159972, 178144, 178121, 83881, 27969, 109336, 173211, 178734, 38357, 100855, 126156, 164507, 53645, 139129, 177297</string>
     <string name="about_attribution_portals" translatable="false">opendata.e-land.gov.tw</string>
     <string name="about_data_license">View the data license</string>
     <string name="about_code_title">Code and map</string>

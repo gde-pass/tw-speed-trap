@@ -81,14 +81,16 @@ object UpdateVerifier {
 
     /** The manifest names the db URL; only this repo's release downloads are
      * followed. The path is normalised first so `..` segments cannot escape
-     * the prefix. */
+     * the prefix, and an escaped one (`%2e%2e`, which the HTTP client decodes
+     * and URI does not) is refused outright: our paths need no escapes. */
     fun isTrustedUrl(url: String): Boolean =
         runCatching {
             val uri = URI(url).normalize()
             uri.scheme == "https" &&
                 uri.host == "github.com" &&
                 uri.userInfo == null &&
-                uri.rawPath.orEmpty().startsWith(DOWNLOAD_PATH_PREFIX)
+                uri.rawPath.orEmpty().startsWith(DOWNLOAD_PATH_PREFIX) &&
+                '%' !in uri.rawPath
         }.getOrDefault(false)
 
     private val VERSION_FORMAT = Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}""")

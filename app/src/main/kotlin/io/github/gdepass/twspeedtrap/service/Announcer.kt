@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -26,13 +27,30 @@ import java.util.Locale
  * and a poll of the engine's speaking state backs them up, so a lost or late
  * callback un-ducks the music within [BACKSTOP_POLL_MS] instead of leaving it
  * quiet until a long timeout.
+ *
+ * An alert is never fully silent and a broken voice never mutes the rest of
+ * the ride: while the engine cannot speak, a chime played in this process
+ * stands in for it, and binding is retried with [VoicePolicy]'s backoff.
+ *
+ * Main thread only, except the engine's callbacks, which either go to the
+ * thread-safe [FocusLedger] or are posted.
  */
 class Announcer(
     private val context: Context,
     private val locale: Locale,
     private val onVoiceStatus: (voiceMissing: Boolean) -> Unit = {},
 ) {
+    private enum class Engine { BINDING, READY, FAILED }
+
+    private class Waiting(
+        val text: String,
+        val chime: Boolean,
+        val urgent: Boolean,
+        val sinceUptimeMs: Long,
+    )
+
     private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val handler = Handler(Looper.getMainLooper())
 
     private val attributes =
         AudioAttributes
@@ -47,26 +65,34 @@ class Announcer(
             .setAudioAttributes(attributes)
             .build()
 
-    private var ready = false
-
-    /** The engine refused to bind: nothing will ever be spoken by this instance. */
-    private var bindFailed = false
-
-    @Volatile
-    private var released = false
-
-    /** Alerts queued while the engine binds (or rebinds), oldest first. */
-    private val pending = ArrayDeque<Pair<String, Boolean>>()
-    private var utteranceSeq = 0
-    private var rebuilding = false
-
-    private val handler = Handler(Looper.getMainLooper())
-
     private val ledger =
         FocusLedger(
             requestFocus = { audioManager.requestAudioFocus(focusRequest) },
             abandonFocus = { audioManager.abandonAudioFocusRequest(focusRequest) },
         )
+
+    @Volatile
+    private var released = false
+
+    private var engine = Engine.BINDING
+
+    /** Bumped per engine, so a callback from a replaced one is recognised and dropped. */
+    private var generation = 0
+
+    /** Binds and utterances refused in a row; any completed sentence resets it. */
+    private var failures = 0
+
+    /** What could not be spoken yet, oldest first. */
+    private val waiting = ArrayDeque<Waiting>()
+    private var utteranceSeq = 0
+
+    /** Sentences of camera and zone alerts handed to the engine; the finished ones are pruned on use. */
+    private var urgentSpeech = emptyList<String>()
+
+    /** The language has no voice, or the engine cannot speak at all. */
+    private var languageMissing = false
+    private var synthesisFailing = false
+    private var reportedMissing: Boolean? = null
 
     /** Set by onStart (binder thread); cleared on the main thread just before
      * each enqueue, so a start that races the enqueue is never wiped. */
@@ -82,7 +108,7 @@ class Announcer(
             override fun run() {
                 if (!ledger.isHolding) return
                 val sinceEnqueue = SystemClock.uptimeMillis() - lastEnqueueUptime
-                if (FocusLedger.shouldForceRelease(tts.isSpeaking(), startSeen, sinceEnqueue)) {
+                if (FocusLedger.shouldForceRelease(tts.isSpeaking, startSeen, sinceEnqueue)) {
                     Log.w(
                         TAG,
                         "engine idle for ${sinceEnqueue}ms without completion callbacks — force-releasing audio focus",
@@ -94,134 +120,200 @@ class Announcer(
             }
         }
 
-    /** True when the requested locale has no installed voice (surfaced in M4 UX). */
-    var voiceMissing = false
-        private set
+    private val rebind = Runnable { bind() }
 
-    private var tts: TextToSpeech = createEngine()
+    private var tts: TextToSpeech = newEngine()
 
-    private fun createEngine(): TextToSpeech =
-        TextToSpeech(context) { status ->
-            if (released) {
-                // Engine bound after a quick start→stop: a shut-down engine
-                // would report a missing voice onto an idle screen.
-                return@TextToSpeech
+    // ---- binding --------------------------------------------------------------
+
+    private fun bind() {
+        runCatching { tts.shutdown() }
+        tts = newEngine()
+    }
+
+    private fun newEngine(): TextToSpeech {
+        engine = Engine.BINDING
+        val mine = ++generation
+        // onInit can run inside the constructor (no engine installed) or on a
+        // binder thread: always posted, so the state changes on one thread
+        // and after `tts` has been assigned.
+        val created = TextToSpeech(context) { status -> handler.post { onBound(mine, status) } }
+        handler.postDelayed({ onBound(mine, TextToSpeech.ERROR) }, VoicePolicy.bindTimeoutMs(failures))
+        return created
+    }
+
+    private fun onBound(
+        boundGeneration: Int,
+        status: Int,
+    ) {
+        // A quick start→stop, a replaced engine, or the timeout of a bind that worked.
+        if (released || boundGeneration != generation || engine != Engine.BINDING) return
+        if (status == TextToSpeech.SUCCESS && configure()) {
+            engine = Engine.READY
+            reportVoice()
+            speakWaiting()
+        } else {
+            onEngineUnusable("the voice engine did not bind (status $status)")
+        }
+    }
+
+    /** Language, audio channel, earcons and callbacks. An engine that throws here is as good as none. */
+    private fun configure(): Boolean =
+        runCatching {
+            val result = tts.setLanguage(locale)
+            // A voice still to be downloaded passes setLanguage and then fails
+            // every sentence.
+            val notInstalled = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in tts.voice?.features.orEmpty()
+            languageMissing =
+                notInstalled ||
+                result == TextToSpeech.LANG_MISSING_DATA ||
+                result == TextToSpeech.LANG_NOT_SUPPORTED
+            tts.setAudioAttributes(attributes)
+            tts.addEarcon(EARCON_CHIME, context.packageName, R.raw.chime)
+            tts.addEarcon(EARCON_ALL_CLEAR, context.packageName, R.raw.all_clear)
+            tts.setOnUtteranceProgressListener(progress)
+        }.onFailure { Log.e(TAG, "the voice engine refused its set-up", it) }.isSuccess
+
+    private val progress =
+        object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                startSeen = true
             }
-            if (status == TextToSpeech.SUCCESS) {
-                onInitialized()
-            } else {
-                // Engine failed to bind: every speak() would be silently
-                // swallowed. Surface it as the voice-missing warning.
-                bindFailed = true
-                rebuilding = false
-                voiceMissing = true
-                onVoiceStatus(true)
+
+            override fun onDone(utteranceId: String?) {
+                ledger.complete(utteranceId)
+                if (utteranceId?.startsWith(SPEECH_ID) == true) handler.post { onSpoken() }
             }
+
+            override fun onStop(
+                utteranceId: String?,
+                interrupted: Boolean,
+            ) = ledger.complete(utteranceId)
+
+            override fun onError(
+                utteranceId: String?,
+                errorCode: Int,
+            ) {
+                ledger.complete(utteranceId)
+                if (utteranceId?.startsWith(SPEECH_ID) == true) {
+                    handler.post { onSynthesisError(utteranceId, errorCode) }
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) = onError(utteranceId, TextToSpeech.ERROR)
         }
 
-    /**
-     * The engine's service went away mid-ride (voice app updated by the
-     * store, killed for memory): the bound instance never recovers and every
-     * speak() returns ERROR from then on. Replace it, keep the alert that
-     * exposed the loss, and show the voice warning until the new one speaks.
-     */
-    private fun rebuildEngine(
-        text: String,
-        chime: Boolean,
+    private fun onSpoken() {
+        failures = 0
+        synthesisFailing = false
+        reportVoice()
+    }
+
+    /** Bound and willing, but the sentence never sounded (voice not downloaded, network voice without network). */
+    private fun onSynthesisError(
+        speechId: String,
+        errorCode: Int,
     ) {
-        pending.addLast(text to chime)
-        if (rebuilding) return
-        Log.w(TAG, "TTS engine rejected an utterance — rebinding the engine")
-        rebuilding = true
-        ready = false
-        voiceMissing = true
-        onVoiceStatus(true)
+        if (released) return
+        Log.w(TAG, "the voice engine could not speak (error $errorCode)")
+        synthesisFailing = true
+        reportVoice()
+        if (speechId in urgentSpeech) playChimeOurselves()
+    }
+
+    /**
+     * No engine, or one whose service went away mid-ride (voice app updated by
+     * the store, killed for memory): a bound instance never recovers and every
+     * speak() returns ERROR from then on. Replaced at once the first time,
+     * then with a growing delay — the package may be busy installing.
+     */
+    private fun onEngineUnusable(reason: String) {
+        failures++
+        engine = Engine.FAILED
+        val delayMs = VoicePolicy.retryDelayMs(failures)
+        Log.w(TAG, "$reason — binding again in $delayMs ms (attempt $failures)")
+        reportVoice()
         ledger.forceRelease()
         handler.removeCallbacks(backstop)
-        runCatching { tts.shutdown() }
-        tts = createEngine()
+        if (waiting.any { it.urgent }) playChimeOurselves()
+        handler.removeCallbacks(rebind)
+        handler.postDelayed(rebind, delayMs)
     }
 
-    private fun onInitialized() {
-        val result = tts.setLanguage(locale)
-        voiceMissing = result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED
-        onVoiceStatus(voiceMissing)
-        tts.setAudioAttributes(attributes)
-        tts.addEarcon(EARCON_CHIME, context.packageName, R.raw.chime)
-        tts.addEarcon(EARCON_ALL_CLEAR, context.packageName, R.raw.all_clear)
-        tts.setOnUtteranceProgressListener(
-            object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {
-                    startSeen = true
-                }
+    private fun reportVoice() {
+        val missing = languageMissing || synthesisFailing || engine == Engine.FAILED
+        if (missing == reportedMissing) return
+        reportedMissing = missing
+        onVoiceStatus(missing)
+    }
 
-                override fun onDone(utteranceId: String?) = ledger.complete(utteranceId)
+    // ---- speaking -------------------------------------------------------------
 
-                override fun onStop(
-                    utteranceId: String?,
-                    interrupted: Boolean,
-                ) = ledger.complete(utteranceId)
-
-                override fun onError(
-                    utteranceId: String?,
-                    errorCode: Int,
-                ) = ledger.complete(utteranceId)
-
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) = ledger.complete(utteranceId)
-            },
-        )
-        ready = true
-        rebuilding = false
-        bindFailed = false
-        while (pending.isNotEmpty()) {
-            val (text, chime) = pending.removeFirst()
-            speak(text, chime)
+    private fun speakWaiting() {
+        // A copy: whatever the engine refuses goes back to `waiting`, and
+        // draining that same queue in a loop would never end.
+        val backlog = waiting.toList()
+        waiting.clear()
+        val now = SystemClock.uptimeMillis()
+        for (item in backlog) {
+            if (now - item.sinceUptimeMs <= VoicePolicy.STALE_AFTER_MS) speak(item.text, item.chime, item.urgent)
         }
     }
 
     /**
-     * Speaks [text]. An [urgent] announcement (a camera ahead) flushes
-     * whatever is still queued — a section summary or an all-clear tone must
-     * not hold a camera alert back for seconds while the camera closes in.
+     * Speaks [text]. An [urgent] announcement (a camera or a zone ahead)
+     * flushes whatever is still queued — a section summary or an all-clear
+     * tone must not hold a camera alert back for seconds while the camera
+     * closes in — but never another urgent one: two cameras a few seconds
+     * apart are both announced, one after the other.
      */
     fun speak(
         text: String,
         chime: Boolean = false,
         urgent: Boolean = false,
     ) {
-        if (bindFailed) return
-        if (!ready) {
-            // TTS engines take a moment to bind; keep every alert, in order.
-            pending.addLast(text to chime)
+        if (engine != Engine.READY) {
+            // Binding takes a moment: keep the alert, in order. After a failed
+            // bind the voice may be long in coming, so the chime speaks now.
+            waiting.addLast(Waiting(text, chime, urgent, SystemClock.uptimeMillis()))
+            if (engine == Engine.FAILED && urgent) playChimeOurselves()
             return
         }
+        urgentSpeech = urgentSpeech.filter(ledger::isInFlight)
+        val flush = VoicePolicy.flushes(urgent, urgentSpeech.size)
+        if (flush) urgentSpeech = emptyList()
         // The ledger ignores requestAudioFocus's result on purpose: safety
         // alerts must speak even when focus is denied (e.g. during a call),
         // and abandoning a never-granted request is harmless.
         startSeen = false
+        val speechId = "$SPEECH_ID${utteranceSeq++}"
         var rejected = false
         val enqueued =
             ledger.announce {
                 buildList {
-                    var mode = if (urgent) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                    if (chime) {
-                        val chimeId = "twsp-${utteranceSeq++}"
+                    var mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                    // Right behind another alert the rider is already listening.
+                    if (chime && urgentSpeech.isEmpty()) {
+                        val chimeId = "twsp-chime-${utteranceSeq++}"
                         if (tts.playEarcon(EARCON_CHIME, mode, null, chimeId) == TextToSpeech.SUCCESS) add(chimeId)
                         mode = TextToSpeech.QUEUE_ADD
                     }
-                    val utteranceId = "twsp-${utteranceSeq++}"
-                    if (tts.speak(text, mode, null, utteranceId) == TextToSpeech.SUCCESS) {
-                        add(utteranceId)
+                    if (tts.speak(text, mode, null, speechId) ==
+                        TextToSpeech.SUCCESS
+                    ) {
+                        add(speechId)
                     } else {
                         rejected = true
                     }
                 }
             }
         if (rejected) {
-            rebuildEngine(text, chime)
+            waiting.addLast(Waiting(text, chime, urgent, SystemClock.uptimeMillis()))
+            onEngineUnusable("the voice engine rejected an utterance")
             return
         }
+        if (urgent) urgentSpeech = urgentSpeech + speechId
         if (enqueued) armBackstop()
     }
 
@@ -229,17 +321,35 @@ class Announcer(
      * Deliberately dropped (not queued) while TTS is still binding — an
      * all-clear is only true at the moment it happens. */
     fun playAllClear() {
-        if (!ready || bindFailed) return
+        if (engine != Engine.READY) return
         startSeen = false
         val enqueued =
             ledger.announce {
-                val utteranceId = "twsp-${utteranceSeq++}"
+                val utteranceId = "twsp-clear-${utteranceSeq++}"
                 when (tts.playEarcon(EARCON_ALL_CLEAR, TextToSpeech.QUEUE_ADD, null, utteranceId)) {
                     TextToSpeech.SUCCESS -> listOf(utteranceId)
                     else -> emptyList()
                 }
             }
         if (enqueued) armBackstop()
+    }
+
+    /** The chime without any voice engine: "look up", when nothing can say what for. */
+    private fun playChimeOurselves() {
+        val id = "twsp-own-${utteranceSeq++}"
+        runCatching {
+            val player =
+                MediaPlayer.create(context, R.raw.chime, attributes, audioManager.generateAudioSessionId()) ?: return
+            player.setOnCompletionListener {
+                ledger.complete(id)
+                it.release()
+            }
+            ledger.announce {
+                player.start()
+                listOf(id)
+            }
+            armBackstop()
+        }.onFailure { Log.e(TAG, "the fallback chime failed too", it) }
     }
 
     /** One poll chain at a time, restarted on every successful enqueue so
@@ -260,9 +370,9 @@ class Announcer(
     suspend fun awaitIdle(timeoutMs: Long) {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < deadline) {
-            // An engine that refused to bind will never drain anything.
-            if (bindFailed) return
-            if (ready && pending.isEmpty() && !ledger.isHolding) return
+            // Without an engine there is nothing to wait for but the chime.
+            val nothingToCome = engine == Engine.FAILED || (engine == Engine.READY && waiting.isEmpty())
+            if (nothingToCome && !ledger.isHolding) return
             delay(IDLE_POLL_MS)
         }
         Log.w(TAG, "announcement still playing after ${timeoutMs}ms — not waiting longer")
@@ -270,14 +380,17 @@ class Announcer(
 
     fun release() {
         released = true
-        handler.removeCallbacks(backstop)
-        tts.stop()
-        tts.shutdown()
+        handler.removeCallbacksAndMessages(null)
+        runCatching {
+            tts.stop()
+            tts.shutdown()
+        }
         ledger.forceRelease()
     }
 
     companion object {
         private const val TAG = "Announcer"
+        private const val SPEECH_ID = "twsp-say-"
         private const val EARCON_CHIME = "[twsp_chime]"
         private const val EARCON_ALL_CLEAR = "[twsp_all_clear]"
         private const val BACKSTOP_POLL_MS = 500L

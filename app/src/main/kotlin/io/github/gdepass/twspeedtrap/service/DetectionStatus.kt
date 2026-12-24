@@ -36,9 +36,14 @@ object DetectionStatus {
         val voiceMissing: Boolean = false,
         /** Android location services were switched off while detection runs. */
         val locationOff: Boolean = false,
-        /** Fixes stopped arriving (tunnel, car park, provider reported unavailable). */
+        /** No usable fix for a while: none at all, or only ones too inaccurate
+         * for the engine to act on (tunnel, car park, urban canyon). */
         val gpsStale: Boolean = false,
-    )
+    ) {
+        /** Running but unable to alert. Nothing on any screen may then say
+         * "clear", "no camera" or show the last speed as if it were live. */
+        val blind: Boolean get() = running && (locationOff || gpsStale || accuracyM == null)
+    }
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()

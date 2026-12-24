@@ -30,8 +30,10 @@ import io.github.gdepass.twspeedtrap.detection.Fix
 import io.github.gdepass.twspeedtrap.detection.StationaryDetector
 import io.github.gdepass.twspeedtrap.util.LocaleOverride
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -46,10 +48,12 @@ class DetectionService : LifecycleService() {
     private lateinit var localized: Context
     private var locationMonitor: BroadcastReceiver? = null
     private var lastNotificationText: String? = null
+    private val throttle = NotificationThrottle()
 
     override fun onCreate() {
         super.onCreate()
-        localized = this
+        // The first notification is posted before the settings are read.
+        localized = LocaleOverride.wrapCached(this)
         createNotificationChannel()
     }
 
@@ -110,7 +114,7 @@ class DetectionService : LifecycleService() {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
-                buildNotification(lastNotificationText ?: getString(R.string.notif_starting)),
+                buildNotification(lastNotificationText ?: localized.getString(R.string.notif_starting)),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
             true
@@ -140,8 +144,13 @@ class DetectionService : LifecycleService() {
                 PackageManager.PERMISSION_GRANTED
         // Without location permission a tap would only reproduce the same
         // rejection and post the same notification again: a loop. The rider
-        // has to open the app and grant it.
-        if (fineGranted) TapToStart.post(this) else Log.w(TAG, "location permission missing — not posting tap-to-start")
+        // has to open the app and grant it, and must know that the ride is
+        // unprotected until then.
+        if (fineGranted) {
+            TapToStart.post(this, R.string.notif_restart_title)
+        } else {
+            notifyFailure(localized.getString(R.string.notif_location_permission_lost))
+        }
         stopSelf()
     }
 
@@ -167,31 +176,42 @@ class DetectionService : LifecycleService() {
         }
         DetectionStatus.update { it.copy(starting = false, running = true, cameraCount = cameras.size) }
         val stationary = StationaryDetector()
-        val throttle = NotificationThrottle()
-        val staleWatch = launchStaleFixWatch()
+        throttle.invalidate()
 
-        LocationSource(this@DetectionService)
-            .fixes(onAvailability = { available -> if (!available) markGpsStale() })
-            .collect { fix ->
-                if (settings.autoStopEnabled && stationary.onFix(fix)) {
-                    Log.i(TAG, "stationary for ${StationaryDetector.HOLD_MS / 60_000} min — stopping detection")
-                    announcer?.speak(localized.getString(R.string.alert_auto_stopped), chimeEnabled)
-                    announcer?.awaitIdle(FINAL_SPEECH_MAX_MS)
-                    staleWatch.cancel()
-                    stopDetection()
-                    return@collect
+        coroutineScope {
+            val blindWatch = launchBlindWatch(settings.autoStopEnabled)
+            LocationSource(this@DetectionService)
+                .fixes(onAvailability = ::onAvailability)
+                .collect { fix ->
+                    if (settings.autoStopEnabled && stationary.onFix(fix)) {
+                        Log.i(TAG, "stationary for ${StationaryDetector.HOLD_MS / 60_000} min — stopping detection")
+                        blindWatch.cancel()
+                        sayGoodbye(R.string.alert_auto_stopped)
+                        return@collect
+                    }
+                    announceAll(engine.onFix(fix))
+                    // The engine acts on nothing worse than this, so neither
+                    // may the screens: a stream of 500 m network fixes used to
+                    // keep the bubble green through a whole tunnel.
+                    if (fix.accuracyM <= AlertEngine.ACCURACY_GATE_M) {
+                        onUsableFix(fix)
+                        publish(engine, fix)
+                    }
                 }
-                lastFixElapsedMs = SystemClock.elapsedRealtime()
-                engine.onFix(fix).forEach(::announce)
-                publish(engine, fix, throttle)
-            }
+        }
+    }
+
+    /** A last sentence, heard to its end, then the service stops. */
+    private suspend fun sayGoodbye(text: Int) {
+        announcer?.speak(localized.getString(text), chimeEnabled)
+        announcer?.awaitIdle(FINAL_SPEECH_MAX_MS)
+        stopDetection()
     }
 
     /** Pushes one fix's engine state to the UI flow and the (throttled) notification. */
     private fun publish(
         engine: AlertEngine,
         fix: Fix,
-        throttle: NotificationThrottle,
     ) {
         val nearest = engine.nearestCamera
         val alert =
@@ -224,30 +244,76 @@ class DetectionService : LifecycleService() {
         }
     }
 
-    private var lastFixElapsedMs = 0L
+    private var lastUsableFixElapsedMs = 0L
+    private var wasMoving = false
+    private var blindnessSpoken = false
 
-    /** Fixes that stop coming (tunnel, car park) must not leave the last speed
-     * and a green bubble on screen: after [STALE_FIX_MS] without a fix the
-     * status goes stale, which the bubble and the main screen show as no GPS. */
-    private fun launchStaleFixWatch(): Job =
-        lifecycleScope.launch {
-            lastFixElapsedMs = SystemClock.elapsedRealtime()
+    private fun onUsableFix(fix: Fix) {
+        lastUsableFixElapsedMs = SystemClock.elapsedRealtime()
+        wasMoving = fix.speedMps >= MOVING_MPS
+        if (blindnessSpoken) {
+            blindnessSpoken = false
+            announcer?.speak(localized.getString(R.string.alert_gps_back), chime = false)
+        }
+    }
+
+    /**
+     * Usable fixes that stop coming (tunnel, car park, a phone that lost its
+     * GPS) must not leave the last speed and a green bubble on screen: after
+     * [STALE_FIX_MS] every surface says so. A rider with the phone in a pocket
+     * sees none of them, so a longer loss while riding is also spoken, once —
+     * never to a parked one, whose GPS comes and goes all night indoors.
+     */
+    private fun CoroutineScope.launchBlindWatch(autoStop: Boolean): Job =
+        launch {
+            lastUsableFixElapsedMs = SystemClock.elapsedRealtime()
+            wasMoving = false
+            blindnessSpoken = false
             while (true) {
                 delay(STALE_CHECK_MS)
-                if (SystemClock.elapsedRealtime() - lastFixElapsedMs > STALE_FIX_MS) markGpsStale()
+                val blindMs = SystemClock.elapsedRealtime() - lastUsableFixElapsedMs
+                if (blindMs > STALE_FIX_MS) markGpsStale()
+                val alreadyTold = blindnessSpoken || DetectionStatus.state.value.locationOff
+                if (blindMs > BLIND_SPEECH_MS && wasMoving && !alreadyTold) {
+                    blindnessSpoken = true
+                    announcer?.speak(localized.getString(R.string.alert_gps_lost), chimeEnabled)
+                }
+                if (autoStop && blindMs > BLIND_STOP_MS) {
+                    // Parked in a basement: the stationary detector never sees a fix there.
+                    Log.i(TAG, "no usable fix for ${BLIND_STOP_MS / 60_000} min — stopping detection")
+                    sayGoodbye(R.string.alert_blind_stopped)
+                }
             }
         }
 
+    /** The provider's own word that it has lost the sky, ahead of the watch.
+     * Before the first usable fix it says so routinely for a second or two:
+     * that is still "waiting for GPS". */
+    private fun onAvailability(available: Boolean) {
+        if (!available && DetectionStatus.state.value.accuracyM != null) markGpsStale()
+    }
+
     private fun markGpsStale() {
         if (DetectionStatus.state.value.gpsStale) return
-        Log.w(TAG, "no GPS fix for a while — showing detection as blind")
+        Log.w(TAG, "no usable GPS fix for a while — showing detection as blind")
         DetectionStatus.update { it.copy(gpsStale = true) }
+        // "Location off" already says it, and why.
+        if (!DetectionStatus.state.value.locationOff) {
+            postNotification(localized.getString(R.string.gps_lost_warning))
+            throttle.invalidate()
+        }
     }
 
     /** Detection died (revoked permission, corrupt database, …): the rider
      * must not believe they are still protected. */
     private suspend fun reportFailure(e: Exception) {
-        val text = localized.getString(R.string.notif_detection_failed, e.message ?: e.javaClass.simpleName)
+        notifyFailure(localized.getString(R.string.notif_detection_failed, e.message ?: e.javaClass.simpleName))
+        announcer?.speak(localized.getString(R.string.alert_detection_failed), chimeEnabled)
+        announcer?.awaitIdle(FINAL_SPEECH_MAX_MS)
+        stopDetection()
+    }
+
+    private fun notifyFailure(text: String) {
         getSystemService(NotificationManager::class.java).notify(
             FAILURE_NOTIFICATION_ID,
             NotificationCompat
@@ -259,9 +325,22 @@ class DetectionService : LifecycleService() {
                 .setAutoCancel(true)
                 .build(),
         )
-        announcer?.speak(localized.getString(R.string.alert_detection_failed), chimeEnabled)
-        announcer?.awaitIdle(FINAL_SPEECH_MAX_MS)
-        stopDetection()
+    }
+
+    /**
+     * One fix's events. What is ahead speaks before what is over (the average
+     * of the zone just left), or the one would push the other out. Several
+     * cameras entering the ring together — one junction, or every direction at
+     * once for a parked rider — are told nearest first and [MAX_ALERTS_PER_FIX]
+     * at most: a sentence each is all the approach leaves time for.
+     */
+    private fun announceAll(events: List<AlertEvent>) {
+        if (events.isEmpty()) return
+        val (cameras, others) = events.partition { it is AlertEvent.CameraAhead }
+        val distinct = cameras.filterIsInstance<AlertEvent.CameraAhead>().distinctBy(::cameraText)
+        distinct.take(MAX_ALERTS_PER_FIX).forEach(::announce)
+        distinct.drop(MAX_ALERTS_PER_FIX).forEach { Log.i(TAG, "not spoken, too many at once: ${it.camera.id}") }
+        others.sortedBy { it !is AlertEvent.SectionAhead }.forEach(::announce)
     }
 
     private fun announce(event: AlertEvent) {
@@ -303,9 +382,15 @@ class DetectionService : LifecycleService() {
     }
 
     private fun announceCameraAhead(event: AlertEvent.CameraAhead) {
+        val text = cameraText(event)
+        Log.i(TAG, "alert: $text (${event.camera.id} at ${event.distanceM.roundToInt()} m)")
+        announcer?.speak(text, chimeEnabled, urgent = true)
+    }
+
+    private fun cameraText(event: AlertEvent.CameraAhead): String {
         val distance = roundForSpeech(event.distanceM)
         val limit = event.camera.speedLimitKmh
-        var text =
+        val text =
             when (event.camera.type) {
                 CameraType.RED_LIGHT -> localized.getString(R.string.alert_red_light_camera, distance)
                 CameraType.TECH -> localized.getString(R.string.alert_tech_enforcement, distance)
@@ -317,11 +402,7 @@ class DetectionService : LifecycleService() {
                         localized.getString(R.string.alert_fixed_camera, distance)
                     }
             }
-        if (event.overLimit) {
-            text = localized.getString(R.string.alert_with_warning, text)
-        }
-        Log.i(TAG, "alert: $text (${event.camera.id} at ${event.distanceM.roundToInt()} m)")
-        announcer?.speak(text, chimeEnabled, urgent = true)
+        return if (event.overLimit) localized.getString(R.string.alert_with_warning, text) else text
     }
 
     private fun stopDetection() {
@@ -375,6 +456,9 @@ class DetectionService : LifecycleService() {
             DetectionStatus.update { it.copy(locationOff = true) }
             announcer?.speak(localized.getString(R.string.alert_location_off), chimeEnabled)
             postNotification(localized.getString(R.string.notif_location_off))
+            // Same speed and distance as before, or not: the next fix must
+            // replace that text once location is back.
+            throttle.invalidate()
         } else if (enabled && wasOff) {
             DetectionStatus.update { it.copy(locationOff = false) }
             announcer?.speak(localized.getString(R.string.alert_location_on), chimeEnabled)
@@ -465,5 +549,12 @@ class DetectionService : LifecycleService() {
         private const val FINAL_SPEECH_MAX_MS = 8_000L
         private const val STALE_FIX_MS = 8_000L
         private const val STALE_CHECK_MS = 2_000L
+        private const val BLIND_SPEECH_MS = 60_000L
+        private const val BLIND_STOP_MS = 45 * 60_000L
+
+        /** Riding, not parked with GPS drift. */
+        private const val MOVING_MPS = 15.0 / 3.6
+
+        private const val MAX_ALERTS_PER_FIX = 3
     }
 }

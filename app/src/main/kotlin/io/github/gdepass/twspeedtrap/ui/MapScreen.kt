@@ -54,6 +54,7 @@ import java.io.File
 
 private const val TILE_CACHE_MAX_BYTES = 100L * 1024 * 1024
 private const val TILE_CACHE_TRIM_BYTES = 80L * 1024 * 1024
+private const val DOT_RADIUS_DP = 4f
 
 // One color per camera type, mirrored between the map dots and the legend.
 private val TYPE_COLORS =
@@ -88,7 +89,7 @@ fun MapScreen(onBack: () -> Unit) {
                 val cameras =
                     runCatching { CameraRepository(context.applicationContext).loadCameras() }
                         .getOrDefault(emptyList())
-                buildCameraOverlays(cameras)
+                buildCameraOverlays(cameras, context.resources.displayMetrics.density)
             }
     }
     // Survives rotation: the view is rebuilt, the camera position is not lost.
@@ -202,7 +203,10 @@ private fun Legend(modifier: Modifier = Modifier) {
 
 /** One overlay per camera type so each type keeps its own colour; the dense
  * fixed layer is added first and the rarer types render on top of it. */
-private fun buildCameraOverlays(cameras: List<Camera>): List<SimpleFastPointOverlay> {
+private fun buildCameraOverlays(
+    cameras: List<Camera>,
+    density: Float,
+): List<SimpleFastPointOverlay> {
     val byType = cameras.groupBy { it.type }
     val drawOrder = listOf(CameraType.FIXED) + (CameraType.entries - CameraType.FIXED)
     return drawOrder.mapNotNull { type ->
@@ -228,7 +232,7 @@ private fun buildCameraOverlays(cameras: List<Camera>): List<SimpleFastPointOver
                 .getDefaultStyle()
                 .setAlgorithm(SimpleFastPointOverlayOptions.RenderingAlgorithm.MEDIUM_OPTIMIZATION)
                 .setSymbol(SimpleFastPointOverlayOptions.Shape.CIRCLE)
-                .setRadius(7f)
+                .setRadius(DOT_RADIUS_DP * density)
                 .setIsClickable(false)
                 .setCellSize(12)
                 .setPointStyle(style)

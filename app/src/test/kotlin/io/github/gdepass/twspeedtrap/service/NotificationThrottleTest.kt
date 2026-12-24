@@ -82,4 +82,13 @@ class NotificationThrottleTest {
         assertEquals(50, NotificationThrottle.bucket(49))
         assertEquals(50, NotificationThrottle.bucket(0))
     }
+
+    @Test
+    fun `an unchanged state is posted again after another text took its place`() {
+        val throttle = NotificationThrottle()
+        throttle.shouldNotify(Rendered(0, null), 0L)
+        assertFalse(throttle.shouldNotify(Rendered(0, null), 1000L))
+        throttle.invalidate() // "Location off — no alerts" was posted meanwhile
+        assertTrue(throttle.shouldNotify(Rendered(0, null), 2000L))
+    }
 }

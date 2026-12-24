@@ -42,9 +42,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +57,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,6 +71,7 @@ import io.github.gdepass.twspeedtrap.detection.CameraType
 import io.github.gdepass.twspeedtrap.service.BluetoothAutoStartReceiver
 import io.github.gdepass.twspeedtrap.service.DetectionStatus
 import io.github.gdepass.twspeedtrap.util.LocaleOverride
+import io.github.gdepass.twspeedtrap.util.appSettingsIntent
 import io.github.gdepass.twspeedtrap.util.startActivitySafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -240,6 +244,14 @@ fun SettingsScreen(
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (result is UpdateResult.Updated && detectionState.running) {
+                    // The ride under way loaded its cameras when it started.
+                    Text(
+                        stringResource(R.string.settings_applies_next_start),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
             }
 
             SectionTitle(stringResource(R.string.settings_voice))
@@ -322,6 +334,43 @@ private fun LanguageOption(
     }
 }
 
+private class BluetoothPermission(
+    val missing: () -> Boolean,
+    val requestLabel: Int,
+    val request: () -> Unit,
+)
+
+/** BLUETOOTH_CONNECT on API 31+. Denied twice, Android shows no dialog any
+ * more: the request then opens the app's settings page instead of doing nothing. */
+@Composable
+private fun rememberBluetoothPermission(onAnswer: () -> Unit): BluetoothPermission {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    var deniedForever by rememberSaveable { mutableStateOf(false) }
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            deniedForever =
+                !granted &&
+                activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.BLUETOOTH_CONNECT)
+            onAnswer()
+        }
+    return BluetoothPermission(
+        missing = {
+            val granted = context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && granted != PackageManager.PERMISSION_GRANTED
+        },
+        requestLabel = if (deniedForever) R.string.perm_open_settings else R.string.settings_bt_permission_grant,
+        request = {
+            if (deniedForever) {
+                context.startActivitySafely(context.appSettingsIntent())
+            } else {
+                launcher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        },
+    )
+}
+
 /** Toggle plus its BLUETOOTH_CONNECT permission handling: requested when
  * enabling on API 31+, and a visible warning while the toggle is on but the
  * permission is missing — without it the connect broadcast never arrives. */
@@ -339,26 +388,19 @@ private fun BluetoothAutoStartSetting(
         refresh++
         onPauseOrDispose {}
     }
-    val launcher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
-
-    fun permissionMissing() =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-
+    val permission = rememberBluetoothPermission { refresh++ }
     SwitchRow(stringResource(R.string.settings_auto_start_bt), enabled) { on ->
-        if (on && permissionMissing()) launcher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        if (on && permission.missing()) permission.request()
         onSetEnabled(on)
     }
-    val warn = remember(refresh, enabled) { enabled && permissionMissing() }
-    if (warn) {
+    if (remember(refresh, enabled) { enabled && permission.missing() }) {
         Text(
             stringResource(R.string.settings_bt_permission_missing),
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodySmall,
         )
-        Button(onClick = { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) }) {
-            Text(stringResource(R.string.settings_bt_permission_grant))
+        Button(onClick = permission.request) {
+            Text(stringResource(permission.requestLabel))
         }
     }
     if (!enabled) return

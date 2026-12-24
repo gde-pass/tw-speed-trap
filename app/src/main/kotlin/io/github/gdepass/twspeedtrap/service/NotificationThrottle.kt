@@ -18,6 +18,11 @@ class NotificationThrottle(
     private var last: Rendered? = null
     private var lastNotifyMs = 0L
 
+    /** Something else was posted in between ("GPS lost"): the next state must replace it, changed or not. */
+    fun invalidate() {
+        last = null
+    }
+
     /** True when the notification must be re-posted for this state. */
     fun shouldNotify(
         state: Rendered,

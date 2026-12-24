@@ -2,6 +2,8 @@ package io.github.gdepass.twspeedtrap.service
 
 import io.github.gdepass.twspeedtrap.detection.CameraType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The bubble must never look protected when the app is blind: the mapping
@@ -77,5 +79,14 @@ class BubbleStateMappingTest {
                 activeAlert = DetectionStatus.ActiveAlert(CameraType.FIXED, 50, 249),
             )
         assertEquals(BubbleState.NoGps, BubbleOverlayController.stateFor(state))
+    }
+
+    @Test
+    fun `blind is one definition for every screen`() {
+        assertFalse(runningWithFix.blind)
+        assertTrue(runningWithFix.copy(gpsStale = true).blind)
+        assertTrue(runningWithFix.copy(locationOff = true).blind)
+        assertTrue(runningWithFix.copy(accuracyM = null).blind)
+        assertFalse("a stopped detection is off, not blind", DetectionStatus.UiState().blind)
     }
 }

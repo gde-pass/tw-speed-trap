@@ -16,6 +16,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import io.github.gdepass.twspeedtrap.R
 import io.github.gdepass.twspeedtrap.detection.CameraType
+import io.github.gdepass.twspeedtrap.util.singularLabel
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -48,11 +49,11 @@ sealed interface BubbleState {
 /**
  * Draggable floating status overlay drawn over other apps (Google Maps in
  * front). Quiet states are a small circle: grey with a play glyph while
- * detection is off (tap toggles detection), green while running and clear.
- * Active states expand into a rounded card: red with the camera-type glyph,
- * its limit pill and a live metre countdown during an alert; purple with the
- * section limit and the projected exit average inside an average-speed
- * section. Requires the display-over-other-apps permission;
+ * detection is off (tap toggles detection), green while running and clear,
+ * amber while running blind. Active states expand into a red rounded card:
+ * the camera-type glyph, its limit pill and a live metre countdown during an
+ * alert; the section limit and the projected exit average inside an
+ * average-speed section. Requires the display-over-other-apps permission;
  * [BubbleOverlayController] owns its lifecycle.
  */
 @SuppressLint("ViewConstructor")
@@ -93,6 +94,9 @@ class OverlayBubble(
 
     private var state: BubbleState = BubbleState.Idle
     private var attached = false
+
+    /** Where the quiet circle goes back to after a card; null once the card itself was dragged. */
+    private var quietPosition: Pair<Int, Int>? = null
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -191,7 +195,7 @@ class OverlayBubble(
                 is BubbleState.Clear -> context.getString(R.string.no_camera_nearby)
                 is BubbleState.NoGps -> context.getString(R.string.gps_waiting)
                 is BubbleState.Alert -> {
-                    val type = context.getString(typeLabel(s.type))
+                    val type = context.getString(s.type.singularLabel())
                     if (s.limitKmh != null) {
                         context.getString(R.string.banner_alert_limit, type, s.distanceM, s.limitKmh)
                     } else {
@@ -203,24 +207,25 @@ class OverlayBubble(
         return "$status. $action"
     }
 
-    private fun typeLabel(type: CameraType): Int =
-        when (type) {
-            CameraType.RED_LIGHT -> R.string.type_red_light
-            CameraType.TECH -> R.string.type_tech
-            CameraType.MOBILE -> R.string.type_mobile
-            CameraType.SECTION -> R.string.type_section
-            else -> R.string.type_fixed
-        }
-
     /** Quiet states get a small window, loud states the full card, keeping the
-     * visual centre in place. */
+     * visual centre in place — and coming back to the very spot the rider
+     * chose: a card clamped at the screen edge used to leave the circle 26 dp
+     * further in after every alert. */
     private fun applyWindowSize(newState: BubbleState) {
         val loud = newState is BubbleState.Alert || newState is BubbleState.Section
         val newW = if (loud) wPx else quietPx
         val newH = if (loud) hPx else quietPx
         if (params.width == newW && params.height == newH) return
-        params.x += (params.width - newW) / 2
-        params.y += (params.height - newH) / 2
+        val home = quietPosition
+        if (loud) quietPosition = params.x to params.y
+        if (!loud && home != null) {
+            params.x = home.first
+            params.y = home.second
+            quietPosition = null
+        } else {
+            params.x += (params.width - newW) / 2
+            params.y += (params.height - newH) / 2
+        }
         params.width = newW
         params.height = newH
         clampToScreen()
@@ -391,14 +396,19 @@ class OverlayBubble(
     private var dragStartX = 0
     private var dragStartY = 0
     private var dragging = false
+    private var gestureRejected = false
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            // The quiet window is square but the drawn circle is not: a touch
+            // in a transparent corner is not meant for the detection toggle.
+            // Returning false is not enough: this view is its window's root,
+            // which gets the rest of the gesture whatever it answered.
+            gestureRejected = params.width == quietPx && !insideCircle(event.x, event.y)
+        }
+        if (gestureRejected) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // The quiet window is square but the drawn circle is not: a
-                // touch in a transparent corner belongs to the app underneath,
-                // not to the detection toggle.
-                if (params.width == quietPx && !insideCircle(event.x, event.y)) return false
                 downRawX = event.rawX
                 downRawY = event.rawY
                 dragStartX = params.x
@@ -410,6 +420,7 @@ class OverlayBubble(
                 val dy = event.rawY - downRawY
                 if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragging = true
                 if (dragging) {
+                    quietPosition = null
                     params.x = dragStartX + dx.roundToInt()
                     params.y = dragStartY + dy.roundToInt()
                     clampToScreen()
