@@ -495,7 +495,8 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
         action="append",
         default=[],
         metavar="SOURCE",
-        help=f"accept that this source lost more than {1 - COLLAPSE_RATIO:.0%} of its rows "
+        # %% because argparse formats help texts; Python 3.14 checks them on start.
+        help=f"accept that this source lost more than {1 - COLLAPSE_RATIO:.0%}% of its rows "
         f"(repeatable; '{ACCEPT_ANY_SHRINK}' also waives the check on the total)",
     )
     parser.add_argument(
