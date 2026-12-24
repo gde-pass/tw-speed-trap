@@ -661,6 +661,19 @@ class AlertEngineTest {
     }
 
     @Test
+    fun `an alert given while riding is not repeated once a heading is known`() {
+        // Seen on Android 10 after a long stop: the speed at once, the bearing ten seconds later.
+        val engine = AlertEngine(listOf(camera))
+        val events =
+            (0..16).flatMap {
+                val position = camera.lat + (290 - it * 14) * degPerMeterLat
+                val bearing = if (it < 12) null else 180.0
+                engine.onFix(fix(position, speedKmh = 50.0, bearing = bearing, timeMs = it * 1000L))
+            }
+        assertEquals(1, events.count { it is AlertEvent.CameraAhead })
+    }
+
+    @Test
     fun `cameras entering the ring together are announced nearest first`() {
         val far = camera.copy(id = "a-far", lat = camera.lat - 60 * degPerMeterLat)
         val engine = AlertEngine(listOf(far, camera))
