@@ -69,8 +69,11 @@ they change over time):
   [opendata.e-land.gov.tw](https://opendata.e-land.gov.tw) — the county's
   only machine-readable lists (the data.gov.tw entry 128438 is a ghost)
 
-Average-speed (區間測速) rows in any source are excluded from point import —
-sections are hand-curated in `data/sections.yaml` with entry/exit pairs.
+Average-speed (區間測速) sections are hand-curated in `data/sections.yaml` with
+entry/exit pairs. The national list's zone rows (「A至B」, 「…區間測速」) along a
+curated section are suppressed before dedupe; those of a zone nobody curated
+yet stay as point alerts. A 雙向 zone needs a section per direction — the build
+warns when only one is curated.
 Rows whose every enforcement item is parking or a vehicle-class ban
 (違規停車, 禁行大貨車, 限制車種) are skipped as well: they never concern a
 moving rider.
@@ -92,6 +95,29 @@ moving rider.
 
 Everything dropped is counted in the build report and written to
 `unresolved.csv` — never silently.
+
+### Directions that follow the road
+
+「南向」 on a numbered road names the route's direction, not the road's: 國道一號
+"southbound" runs due west at km 13.7, 大度路 "northbound" runs due west for its
+whole length. The app compares the rider's heading with the camera's bearing,
+so a camera tagged more than 60° off its road never alerted anybody.
+`data/road_bearings.yaml` holds the corrected directions; `road_bearing.py`
+applies them after dedupe (which compares the sources' own tags) and keeps the
+tag in the `tag_bearing` column.
+
+The table is generated offline — rerun it when the build reports many directed
+cameras more than were examined, or an entry that matches nothing:
+
+```sh
+curl -LO https://download.geofabrik.de/asia/taiwan-latest.osm.pbf   # ~325 MB
+uv run --project pipeline --with osmium python \
+  pipeline/tools/build_road_bearings.py taiwan-latest.osm.pbf --extract-date YYYY-MM-DD
+```
+
+Freeway rows are oriented by their kilometre markers; a tag 45–60° off takes
+its road's own bearing; anything ambiguous alerts both directions. The rules
+and their reasons are at the top of the tool.
 
 ### Curated points
 
@@ -134,6 +160,21 @@ Outputs:
 - `out/unresolved.csv` — source rows without usable coordinates (never
   silently dropped)
 - `../data/cameras.geojson` — committed, human-readable snapshot
+- `data/raw/` — the last good file of every source, committed. Many county
+  hosts only answer from Taiwan; a run that cannot reach one re-reads this
+  copy. Run the build from a Taiwanese network now and then to refresh them.
+
+### When a source misbehaves
+
+A source that cannot be fetched, changed shape, answers with HTML or lost more
+than 30 % of its rows keeps its last good rows and everything else is
+published. All but the unreachable ones are also written to `--problems`; the
+weekly workflow turns that into a GitHub issue and a red run. A shrink that is
+real is accepted with `--accept-shrink gov.tw:53645` (or `all`, which also
+waives the check that the total did not fall by a tenth).
+
+A host is written off for the rest of the run after `HOST_BUDGET_S` of failed
+attempts, whatever the error, and different hosts are fetched side by side.
 
 ## Tests
 
@@ -149,8 +190,9 @@ uv run dataset-watch            # or --catalog path/to/export.csv to reuse a dow
 
 Diffs the data.gov.tw catalog export and the portal's live title search
 against `data/dataset_watch.yaml` (new enforcement datasets, delisted
-sources — including the county-portal URLs under `direct:` — and
-coordinate-less datasets gaining coordinates). The monthly `dataset-watch`
+sources — including the county-portal URLs under `direct:` — coordinate-less
+datasets gaining coordinates, and sources whose publisher changed the list
+after our last copy of it). The monthly `dataset-watch`
 workflow runs it and opens a GitHub issue on findings. After evaluating a
 reported dataset, record it in the baseline so it stops being reported.
 County portals the export never lists are worth a direct `package_search`
