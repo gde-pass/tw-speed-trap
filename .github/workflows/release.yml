@@ -52,7 +52,8 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --stacktrace
+        # A tag can point at a commit CI never saw (a rebase after the push).
+        run: ./gradlew :detection:test :app:testDebugUnitTest assembleRelease --stacktrace
 
       # The Gradle build silently produces an unsigned APK when the signing
       # config is absent; never publish without proving the signature.
