@@ -327,6 +327,7 @@ class Announcer(
     private fun playChimeOurselves() {
         // Two cameras announced on one fix: one chime, not two on top of each other.
         if (ownChimeId?.let(ledger::isInFlight) == true) return
+        Log.i(TAG, "chime in place of the voice")
         val id = "twsp-own-${utteranceSeq++}"
         ownChimeId = id
         // Armed first: should the player throw below, focus is still given back.
