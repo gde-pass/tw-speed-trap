@@ -12,11 +12,13 @@ not published on Google Play.
   « Radar fixe, 300 mètres, limite 60 » / "Fixed camera, 300 metres, limit 60",
   with an optional chime, over the navigation audio channel (music ducks,
   Bluetooth helmets work, Android Auto keeps the screen).
-- **2,500+ cameras** from government open data, fully **offline** once
+- **3,000+ cameras** from government open data, fully **offline** once
   installed; the database self-updates weekly over Wi-Fi.
-- Direction-aware (skips cameras facing the other way), adjustable alert
-  distances for city and highway speeds, +10 km/h tolerance (Taiwan's
-  enforcement margin) — all configurable.
+- Direction-aware (skips cameras facing the other way, by the direction the
+  road really runs at the pole) and curve-aware (a camera hidden behind a
+  bend or a hairpin is announced before it), adjustable alert distances for
+  city and highway speeds, +10 km/h tolerance (Taiwan's enforcement margin) —
+  all configurable.
 - **Floating bubble** over Google Maps (optional): a draggable overlay that
   doubles as a start/stop button and expands into a camera-type card when an
   alert fires — glanceable without leaving navigation (see below).
@@ -25,7 +27,8 @@ not published on Google Play.
 - Average-speed sections (區間測速): entry/exit announcements and a
   projected-average warning, correct even through tunnels.
 - No ads, no analytics, no account. Location never leaves the phone; the
-  only network traffic is the database update check.
+  only network traffic is the database update check and, while the camera map
+  is open, its OpenStreetMap tiles.
 
 ## The floating bubble
 
@@ -40,7 +43,7 @@ over a running detection goes when you stop detection.
 | State | Meaning |
 | --- | --- |
 | **Grey circle, play glyph** | Detection is off. Tap to start it (tap again anytime to stop). |
-| **Amber circle, !** | Detection is running but blind: location services are off, or no GPS fix has arrived yet. Never trust a ride to an amber bubble. |
+| **Amber circle, !** | Detection is running but blind: location services are off, or there is no usable GPS (none yet, a tunnel, a car park). Never trust a ride to an amber bubble. |
 | **Green circle** | Detection running, GPS locked, nothing ahead — all clear. |
 | **Red card** | A camera alert is active: an emoji shows the type (📸 fixed, 🚓 mobile spot, 🚦 red-light, 👀 tech/behaviour), a round Taiwan-style sign its speed limit when known, and the metres count down live until the camera is behind you. |
 | **Red card, ⏱️** | Average-speed section in progress: the sign shows the section limit, the number is your **projected exit average** — keep it under the sign and the exit announcement stays polite. |
