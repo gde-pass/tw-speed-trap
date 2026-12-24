@@ -256,3 +256,7 @@ seen:
   178085: 1150715雲林縣警察局固定式測速照相設備設置地點一覽表  # superseded by 178358, which adds 3 poles and moves 台78線13k by 9.5 km (2026-12)
   178086: 1150715雲林縣警察局科技執法設備設置地點一覽表  # superseded by 178357, same 22 rows (2026-12)
   178424: 臺東縣警察局115年「固定式取締違規照相桿暨科技執法偵測」設置地點公告115.8.1  # the 'CSV' resource is a scanned PDF and the download field lists four URLs (2026-09)
+  179007: CSV-臺東縣警察局115年「固定式取締違規照相桿暨科技執法偵測」設置地點公告115.11.2啟用  # superseded by 179389 (2026-12)
+  179008: 臺東縣警察局115年「固定式取締違規照相桿暨科技執法偵測」設置地點公告1151102公告  # PDF twin of 179007 (2026-12)
+  179389: CSV-臺東縣警察局固定式取締違規照相桿設置地點一覽表 (自115.12.1更新)  # TO IMPORT from a Taiwanese network, in place of 178734: fixed, tech and 區間 as three CSVs, all wanted (2026-12)
+  179390: 公告-臺東縣警察局取締違規照相設備暨科技執法偵測設置地點一覽表115.12.1啟用  # PDF twin of 179389 (2026-12)
