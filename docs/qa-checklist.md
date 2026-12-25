@@ -70,3 +70,18 @@ left needs a phone:
 - [ ] Intercom reconnects during a ride: no "tap to start" notification.
 - [ ] Android 17 only: a ride auto-started by Bluetooth with the bubble off
       speaks and ducks the music (`adb logcat | grep AudioHardening` is empty).
+
+## New in v1.6.1 — zones and cameras placed from maps
+
+Every zone was ridden in simulation; a real gantry or sign settles the rest. Note
+where the app says "zone" and "end of zone" against where the gantries stand.
+
+- [ ] 北宜 56.6K–68.6K (頭城 side), both ways: "zone ahead", then the zone at 40, and
+      an average at the end that matches the ride.
+- [ ] 縣道140 三義 and 卓蘭, 台62甲 after tunnel 3: the ends are good to about 100 m.
+- [ ] 台9戊 towards 壽卡, past the mouth of 草埔隧道: at most one "zone ahead, limit
+      70", never the zone itself; the 壽卡 zone (40) starts further up.
+- [ ] 台15 鳳鼻隧道 southbound is a zone; northbound one camera alert at 69.5K. On 台61
+      next to it: no zone.
+- [ ] Freeways: an alert before 國道一號 26.8K, 35.56K, 51.2K and 68K south, 66.6K
+      north, 國道三號 218.9K south and 284.07K north.

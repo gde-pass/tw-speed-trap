@@ -70,10 +70,11 @@ dropped copy is on another road). Junction descriptions (「A路與B路口」)
 are settled against the OSM junction itself (v1.5.8): seven more phantom
 copies dropped, and for 五權南路×忠明南路, 西屯路三段×遠東街 and 圓環北路一段×豐洲路
 both the national and the city list are 0.8–6 km off, so the camera is
-re-created at the junction (`curated_points.yaml`). What remains
-undecidable from data alone are same-road km-marker pairs 1–3 km apart
-(苗栗 台3 121.9K, 雲林 台3 248.97K, 臺中 向上路六段 中136 10.2K, 中清路七段 台10
-5.5K …) — the gantry-marking ride test below is the way to settle them.
+re-created at the junction (`curated_points.yaml`). Rows that name a kilometre
+are settled by the official posts since v1.6.1: freeway rows move to their own
+kilometre in the build (`freeway_posts.py`), six others were corrected by hand
+(audit #121). Not covered are county roads and expressways, which have no posts
+(臺中 向上路六段 中136 10.2K, 台74線35K).
 All worth reporting to 警政署 / 臺中市警察局.
 
 ## CI: bot data commits skip CI
@@ -85,9 +86,13 @@ trigger loops). The build-db --min-count gate now bounds the damage.
 
 ## In-app marking of average-speed section gantries (planned)
 
+**Update, v1.6.1:** every zone the police lists name is in the app now, placed by
+the official kilometre posts, so this is no longer needed to find zones. It would
+still confirm the ends that are only good to 100 m (縣道140, 台62甲), and record a
+camera the app missed or invented, with its exact place, during the ride.
+
 **Problem:** section entry/exit points in `pipeline/data/sections.yaml` are
-curated from geometry and government rows, and the ~20 candidate zones can't
-be verified without someone physically there. Riding every road in Taiwan to
+curated from geometry and government rows, and riding every road in Taiwan to
 check them is not realistic.
 
 **Feature:** while detection is running, a big "mark" button (usable with
@@ -111,9 +116,8 @@ once at the exit. Marks are reviewable afterwards on the map screen.
   tracks), opt-in per export, nothing automatic in the background.
 
 **Why this beats more geometry work:** a mark made at the physical gantry is
-ground truth; it both verifies the shipped zones (瑪陵 exit bearing, 蘇花改
-portal offsets, 向上路 中興路 end) and unlocks the whole candidates list at
-the bottom of `sections.yaml`.
+ground truth; it verifies the shipped zones (瑪陵 exit bearing, 蘇花改
+portal offsets, 向上路 中興路 end) where geometry leaves a doubt.
 
 ## Municipal dataset parsers (shipped in v1.1)
 
@@ -212,6 +216,5 @@ that used datasets still resolve, re-checks coordinate-less ones (Tainan
   where Android 12+ blocks background service starts; if that fallback
   fires too often in practice, the CompanionDeviceManager presence API is
   the exemption-carrying upgrade path.
-- Verify the remaining `sections.yaml` candidates as second anchors turn up
-  (each is a ~10-minute job with `scratchpad` tooling — see the comment
-  block in that file for what each zone still needs).
+- ~~Verify the remaining `sections.yaml` candidates~~ — done in v1.6.1; the
+  comment block at the end of that file says what is left out and why.

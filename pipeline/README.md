@@ -70,19 +70,26 @@ they change over time):
   only machine-readable lists (the data.gov.tw entry 128438 is a ghost)
 
 Average-speed (區間測速) sections are hand-curated in `data/sections.yaml` with
-entry/exit pairs. The national list's zone rows (「A至B」, 「…區間測速」) along a
-curated section are suppressed before dedupe; those of a zone nobody curated
-yet stay as point alerts. A 雙向 zone needs a section per direction — the build
-warns when only one is curated.
+entry/exit pairs. The lists' own zone rows — flagged 「(區間測速)」 in 7320's
+`direct` column, by 型式 in 25935, or described 「A至B」 — are replaced by the
+curated section before dedupe. The build warns about a flagged zone without a
+section (it stays one point alert, and its riders hear nothing about their
+average) and about a 雙向 zone curated one way only.
 Rows whose every enforcement item is parking or a vehicle-class ban
 (違規停車, 禁行大貨車, 限制車種) are skipped as well: they never concern a
 moving rider.
 
 ### Sanity checks on parsed rows
 
-- `freeway_check.py` — 國道 rows whose kilometre marker and position disagree
-  with the rest of their freeway are dropped (and cross-source marker twins
-  merged).
+- `freeway_posts.py` — a 國道 row that stands off its freeway, more than 1 km
+  from the kilometre its own text names, moves to that kilometre: 18 rows in
+  2026-12, among them 13 cameras the app had been missing. Posts are
+  `data/freeway_posts.json`, from 國道百公尺里程樁 (data.gov.tw 95016) by
+  `tools/build_freeway_posts.py`. A row on the freeway at the wrong kilometre
+  stays and is reported.
+- `freeway_check.py` — 國道 rows whose kilometre marker and position still
+  disagree with the rest of their freeway are dropped (and cross-source marker
+  twins merged).
 - `districts.py` — a row placed more than 1 km outside the county it is filed
   under, or 2 km outside the township its description leads with, is dropped:
   7320 put five 霧峰/大里/烏日 cameras 28 km west in 彰化 and a 梧棲 junction in
@@ -90,8 +97,10 @@ moving rider.
   (data.gov.tw 7441) simplified by `tools/build_districts.py`; regenerate it
   from a fresh download when townships change.
 - `data/overrides.yaml` — curated drops for rows whose coordinate is wrong by
-  road-level evidence while another source holds the camera correctly; an
-  override that matches no row any more is reported by the build.
+  road-level evidence while another source holds the camera correctly, or
+  `data/curated_points.yaml` re-creates it. An override that matches no row any
+  more is reported by the build, and so is a hand-placed copy whose list gives
+  another speed limit by now.
 
 Everything dropped is counted in the build report and written to
 `unresolved.csv` — never silently.

@@ -24,8 +24,9 @@ not published on Google Play.
   alert fires — glanceable without leaving navigation (see below).
 - Optional **all-clear chime** once the camera is behind you — a distinct
   descending tone, so your ears know the difference from the alert chime.
-- Average-speed sections (區間測速): entry/exit announcements and a
-  projected-average warning, correct even through tunnels.
+- Average-speed sections (區間測速): 96 zones, every one the police lists
+  name, with entry/exit announcements and a projected-average warning,
+  correct even through tunnels.
 - No ads, no analytics, no account. Location never leaves the phone; the
   only network traffic is the database update check and, while the camera map
   is open, its OpenStreetMap tiles.
@@ -205,11 +206,35 @@ derivative works with attribution:
 - [屏東縣科技執法路段及項目 (dataset 159972)](https://data.gov.tw/dataset/159972)
 - [新竹市科技執法點位資訊 (dataset 178144)](https://data.gov.tw/dataset/178144)
 - [金門縣固定式科學儀器執法設備設置地點-科技執法 (dataset 178121)](https://data.gov.tw/dataset/178121)
+- Further police lists:
+  [83881](https://data.gov.tw/dataset/83881) 臺中,
+  [27969](https://data.gov.tw/dataset/27969) 彰化,
+  [109336](https://data.gov.tw/dataset/109336) /
+  [173211](https://data.gov.tw/dataset/173211) 新竹縣,
+  [178734](https://data.gov.tw/dataset/178734) 臺東,
+  [38357](https://data.gov.tw/dataset/38357) 南投,
+  [164507](https://data.gov.tw/dataset/164507) 新北,
+  [53645](https://data.gov.tw/dataset/53645) /
+  [139129](https://data.gov.tw/dataset/139129) 臺南,
+  [177297](https://data.gov.tw/dataset/177297) 花蓮,
+  [100855](https://data.gov.tw/dataset/100855) freeways, and 宜蘭's on
+  [opendata.e-land.gov.tw](https://opendata.e-land.gov.tw)
+- Average-speed zones:
+  [126156](https://data.gov.tw/dataset/126156) 新北,
+  [172950](https://data.gov.tw/dataset/172950) 新竹縣,
+  [171261](https://data.gov.tw/dataset/171261) 南投,
+  [144579](https://data.gov.tw/dataset/144579) 屏東,
+  [171349](https://data.gov.tw/dataset/171349) 花蓮,
+  [176559](https://data.gov.tw/dataset/176559) 高雄
+- Kilometre posts:
+  [95016](https://data.gov.tw/dataset/95016) 國道百公尺里程樁,
+  [7040](https://data.gov.tw/dataset/7040) 省道里程坐標 (through OpenStreetMap)
 
 資料來源：政府資料開放平臺 (data.gov.tw)。
 
 This is a clean-room implementation: no data, code, assets, or audio from
-any other speed-camera app is used. Map tiles © OpenStreetMap contributors.
+any other speed-camera app is used. Map tiles, road directions and some
+positions © OpenStreetMap contributors.
 
 ## Building
 
