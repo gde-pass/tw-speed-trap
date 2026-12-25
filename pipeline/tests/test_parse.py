@@ -68,6 +68,22 @@ def test_7320_keeps_zone_rows_for_the_section_step():
     assert not unresolved
 
 
+def test_7320_reads_the_zone_flag_in_the_direction_column():
+    # Verbatim rows (2026-12-24): the address alone does not say these are zones.
+    text = (
+        "CityName,RegionName,Address,DeptNm,BranchNm,Longitude,Latitude,direct,limit\n"
+        "新竹縣,峨眉鄉,台3線82.2公里至84.3公里,新竹縣政府警察局,竹東分局,121.04712,24.70351,南北雙向(區間測速),60\n"
+        "屏東縣,車城鄉,台26線尖山段8.5-13.7K,屏東縣政府警察局,枋寮分局,120.70218,22.140097,南北雙向（區間測速）,70\n"
+        "花蓮縣,秀林鄉,蘇花改仁水隧道,花蓮縣警察局,新城分局,121.69864,24.227335,雙向區間測速,60\n"
+        "宜蘭縣,南澳鄉,台9線138k+677m谷風隧道南下,宜蘭縣政府警察局,蘇澳分局,121.771545,24.355694,南下方向,70\n"
+    )
+    cameras, _, stats = parse_7320(text, "2026-12-26")
+    assert [c.zone_row for c in cameras] == [True, True, True, False]
+    assert stats["zone_row_kept_as_point"] == 3
+    assert all(c.explicit_both for c in cameras[:3])
+    assert "zone_row" not in cameras[0].to_dict()
+
+
 def test_7320_slow_lane_limit_wins():
     text = (
         "CityName,RegionName,Address,DeptNm,BranchNm,Longitude,Latitude,direct,limit\n"

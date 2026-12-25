@@ -18,8 +18,9 @@ from .emit import write_geojson, write_manifest, write_sqlite, write_unresolved
 from .districts import Districts, check_districts
 from .fetch import DirectDataset, FetchError, download, extract_csv_payloads, resolve_csv_urls
 from .freeway_check import check_freeway_markers
+from .freeway_posts import FreewayPosts, move_to_posts
 from .model import Camera, Unresolved
-from .overrides import apply_overrides, load_overrides
+from .overrides import apply_overrides, load_overrides, outdated_limits
 from .parse import (
     SchemaError,
     SOURCE_130111,
@@ -274,6 +275,7 @@ class Collected:
     stats: Counter = field(default_factory=Counter)
     stale: list[tuple[str, str]] = field(default_factory=list)  # source, last refreshed
     problems: list[str] = field(default_factory=list)  # for a maintainer, not just a dead host
+    zones_without_section: list[str] = field(default_factory=list)  # still announced as one camera
 
 
 def _last_good_rows(
@@ -348,10 +350,15 @@ def _clean(args: argparse.Namespace, collected: Collected, section_cameras: list
       collapse (7320 lists 台3線111.8K and 113.5K at one coordinate: after it
       only one description survives);
     - zone rows go before anything can merge a real camera into one;
+    - freeway rows move to their post before the marker check, which would
+      drop them, and before dedupe, so that they meet their twins there;
     - road bearings come after dedupe, which compares the sources' own tags.
     """
     cameras = collected.cameras
-    cameras, dropped, unmatched = apply_overrides(cameras, load_overrides(args.overrides))
+    overrides = load_overrides(args.overrides)
+    for line in outdated_limits(cameras, overrides):
+        print(f"  WARNING: speed limit changed upstream: {line}")
+    cameras, dropped, unmatched = apply_overrides(cameras, overrides)
     if dropped:
         print(f"curated overrides: dropped {sum(dropped.values())} rows ({dict(dropped)})")
     from_snapshot = {cam.source for cam in cameras} & {source for source, _ in collected.stale}
@@ -364,15 +371,24 @@ def _clean(args: argparse.Namespace, collected: Collected, section_cameras: list
     zones = sorted(key.split(":", 1) for key in hints)
     if zones:
         suppressed = [name for kind, name in zones if kind == "section_hint_suppressed"]
-        print(f"7320 zone rows suppressed along curated sections: {len(suppressed)}")
+        print(f"zone rows replaced by curated sections: {len(suppressed)}")
         for name in suppressed:
             print(f"  {name}")
+        collected.zones_without_section = [name for kind, name in zones if kind == "section_missing"]
+        for name in collected.zones_without_section:
+            print(f"  WARNING: average-speed zone without a section, announced as one camera: {name}")
         for name in (name for kind, name in zones if kind == "section_curated_one_way_only"):
             print(f"  WARNING: enforced both ways but curated one way only: {name}")
 
     cameras, same_device = collapse_id_duplicates(cameras)
     if same_device:
         print(f"same-device rows collapsed: {sum(same_device.values())} ({dict(same_device)})")
+
+    cameras, moved = move_to_posts(cameras, FreewayPosts.load(args.freeway_posts))
+    if moved:
+        print("freeway rows against their kilometre post:")
+        for line in moved:
+            print(f"  {line}")
 
     cameras, dropped, report = check_freeway_markers(cameras)
     if dropped or report:
@@ -429,6 +445,9 @@ def _write_summary(path: Path, cameras: list[Camera], collected: Collected) -> N
     lines = [f"**{len(cameras)} cameras**, {len(collected.unresolved)} unresolved rows", ""]
     if collected.problems:
         lines += ["### Needs a maintainer", "", *(f"- {line}" for line in collected.problems), ""]
+    if collected.zones_without_section:
+        lines += ["### Average-speed zones announced as one camera (no entry in sections.yaml)", ""]
+        lines += [*(f"- {name}" for name in collected.zones_without_section), ""]
     if collected.stale:
         lines += ["### Sources on their last good copy", "", "| source | last refreshed | |", "|---|---|---|"]
         lines += [f"| {source} | {when} | {_age(when)} |" for source, when in collected.stale]
@@ -465,6 +484,12 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
         type=Path,
         default=Path("pipeline/data/districts.json"),
         help="township boundaries for the district sanity check (tools/build_districts.py)",
+    )
+    parser.add_argument(
+        "--freeway-posts",
+        type=Path,
+        default=Path("pipeline/data/freeway_posts.json"),
+        help="official freeway kilometre posts that misplaced rows move to (tools/build_freeway_posts.py)",
     )
     parser.add_argument(
         "--curated-points",

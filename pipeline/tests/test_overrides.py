@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from twsp_pipeline.model import Camera
-from twsp_pipeline.overrides import apply_overrides, load_overrides
+from twsp_pipeline.overrides import apply_overrides, load_overrides, outdated_limits
 
 
 def cam(source: str, description: str) -> Camera:
@@ -43,3 +43,18 @@ def test_entry_without_description_is_rejected(tmp_path: Path):
     path.write_text("drop:\n  - source: gov.tw:7320\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_overrides(path)
+
+
+def test_a_limit_that_changed_upstream_is_reported():
+    def limited(source: str, limit: int | None) -> Camera:
+        row = cam(source, "西屯區西屯路三段與遠東街口")
+        row.speed_limit = limit
+        return row
+
+    overrides = [{"source": "gov.tw:7320", "description": "西屯區西屯路三段與遠東街口", "keep": "curated:points.yaml"}]
+    ours = limited("curated:points.yaml", 50)
+    assert outdated_limits([limited("gov.tw:7320", 50), ours], overrides) == []
+    assert outdated_limits([limited("gov.tw:7320", None), ours], overrides) == []
+    assert outdated_limits([limited("gov.tw:83881", 60), ours], overrides) == []  # not a row the copy replaces
+    (line,) = outdated_limits([limited("gov.tw:7320", 40), ours], overrides)
+    assert "says 40" in line and "50" in line

@@ -114,10 +114,13 @@ def parse_7320(text: str, today: str) -> tuple[list[Camera], list[Unresolved], C
             stats["skipped_zh_header"] += 1
             continue
         # Average-speed rows are kept as points: sections.py removes the ones a
-        # curated zone replaces, and an uncurated zone (台62甲 3號隧道, limit 50)
-        # keeps at least this alert.
+        # curated zone replaces, and an uncurated zone keeps at least this
+        # alert. The flag is in `direct` (「南北雙向(區間測速)」); only some rows
+        # repeat it in the address, and 27 zones went unnoticed until 2026-12
+        # because nothing read it.
         address = (row.get("Address") or "").strip()
-        if _is_section(address):
+        zone_row = _is_section(address) or _is_section(row.get("direct") or "")
+        if zone_row:
             stats["zone_row_kept_as_point"] += 1
         limits = [limit for limit in (parse_limit(row.get("limit")), slow_lane_limit(address)) if limit is not None]
         bearing = parse_bearing(row.get("direct"))
@@ -141,6 +144,7 @@ def parse_7320(text: str, today: str) -> tuple[list[Camera], list[Unresolved], C
                 source=SOURCE_7320,
                 last_seen=today,
                 explicit_both=states_both_directions(row.get("direct")),
+                zone_row=zone_row,
             )
         )
     return cameras, unresolved, stats
@@ -374,7 +378,9 @@ def parse_170673(text: str, today: str) -> tuple[list[Camera], list[Unresolved],
 
 def parse_25935(text: str, today: str) -> tuple[list[Camera], list[Unresolved], Counter]:
     """Taoyuan speed cameras (桃園市測速照相設備地點); same shape as 13940 but
-    with 設置地點_路口或路段 and a 取締項目 that decides the camera type."""
+    with 設置地點_路口或路段 and a 取締項目 that decides the camera type. Its
+    average-speed rows say so in 型式 (區間平均速率執法) and give the entry
+    gantry of each direction."""
     reader = csv.DictReader(io.StringIO(_strip_bom(text)))
     _require_columns(
         reader.fieldnames,
@@ -415,6 +421,7 @@ def parse_25935(text: str, today: str) -> tuple[list[Camera], list[Unresolved], 
                 source=SOURCE_25935,
                 last_seen=today,
                 explicit_both=states_both_directions(row.get("拍攝方向")),
+                zone_row=_is_section(row.get("型式") or ""),
             )
         )
     return cameras, unresolved, stats
@@ -1145,7 +1152,8 @@ def _parse_tainan(
         except CoordinateError as e:
             unresolved.append(Unresolved(source, str(e), dict(row)))
             continue
-        cam_type = _tainan_type(items or known_items.get(coords, ""), default_type)
+        items = items or known_items.get(coords, "")
+        cam_type = _tainan_type(items, default_type)
         stats[f"{dataset_id}_type:{cam_type}"] += 1
         cameras.append(
             Camera(
@@ -1160,6 +1168,7 @@ def _parse_tainan(
                 source=source,
                 last_seen=today,
                 explicit_both=states_both_directions(row.get("拍攝行向")),
+                zone_row=_is_section(items),
             )
         )
     return cameras, unresolved, stats

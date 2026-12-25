@@ -30,10 +30,15 @@ class Camera:
     # (雙向), as opposed to a null bearing that only means "unknown".
     # In-memory only: dedupe needs it, the artifacts do not.
     explicit_both: bool = False
+    # The source flags the row as an average-speed zone (區間測速): one
+    # coordinate for a whole stretch, not a camera. In-memory only: a curated
+    # section replaces it, or the build says that none does.
+    zone_row: bool = False
 
     def to_dict(self) -> dict:
         data = asdict(self)
         del data["explicit_both"]
+        del data["zone_row"]
         return data
 
 

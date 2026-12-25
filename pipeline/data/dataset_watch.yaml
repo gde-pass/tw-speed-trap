@@ -94,12 +94,12 @@ seen:
   144355: 雲林縣警察局固定式違規照相設備及區間平均速率自動偵測照相系統設置地點一覽表  # 90 rows, 2 new vs 178085/178086; 台61 區間 rows noted in sections.yaml candidates (2026-10)
   178735: 臺東縣警察局取締違規照相設備暨科技執法偵測設置地點公告及一覽表  # PDF twin of 178734 (2026-10)
   178161: 彰化縣區間測速設備設置地點  # 1 區間 row (台61 177→168.1K), sections.yaml candidate (2026-10)
-  171261: 南投縣政府警察局固定式區間平均速率執法設備設置地點  # 臺21 53.8↔51.1K, one coordinate per direction, sections.yaml candidate (2026-10)
-  172950: 新竹縣政府警察局區間平均速率裝置  # 台3 82.2→84.3K, 台15 鳳鼻尾隧道 66.3→69.5K, sections.yaml candidates (2026-10)
-  178412: 苗栗縣區間平均速率執法設備取締地點  # 14 區間 rows with one coordinate each (one lon typo 122.67), sections.yaml candidates (2026-10)
+  171261: 南投縣政府警察局固定式區間平均速率執法設備設置地點  # 臺21 53.8↔51.1K, one coordinate, exact lengths; curated in sections.yaml (2026-12)
+  172950: 新竹縣政府警察局區間平均速率裝置  # 台3 82.2→84.3K, 台15 鳳鼻尾隧道 66.3→69.5K, curated in sections.yaml (2026-12)
+  178412: 苗栗縣區間平均速率執法設備取締地點  # 14 區間 rows with one coordinate each (one lon typo 122.67), the zones are curated (2026-12); compare its gantries from a Taiwanese network
   178120: 金門縣固定式科學儀器執法設備設置地點-區間測速  # 金門大橋 sections already curated (2026-10)
   126156: 區間平均速率執法設備設置地點  # 新北 14 rows with start+end coordinates per direction — best sections.yaml candidate set, see its comment block (2026-10)
-  176559: 高雄市115年區間平均速率執法設備設置地點  # 6 區間 rows with one coordinate each, data.kcg.gov.tw (2026-10)
+  176559: 高雄市115年區間平均速率執法設備設置地點  # 6 區間 rows with one coordinate each, data.kcg.gov.tw; curated in sections.yaml (2026-12)
   127499: 高雄市109年區間平均速率執法設備設置地點  # superseded by 176559, no coordinates (2026-10)
   172801: 113年下半年臺東縣警察局區間測速設置地點與取締  # PDF (2026-10)
   173070: 113年基隆警察局區間測速設置地點、偵測範圍及取締件數一覽表  # statistics (2026-10)
@@ -152,7 +152,7 @@ seen:
   139548: 臺南市取締闖紅燈前十大路口件數表
   142927: 高雄市110年固定式違規照相設備及科技執法設置地點一覽表第二次公告  # superseded by the 115年 series (2026-09)
   144578: 110年屏東縣轄內固定測速照相系統設置地點一覽表  # no coordinates, descriptions only (2026-08)
-  144579: 屏東縣區間測速照相系統設置地點一覽表  # 區間測速 section list, no coordinates — recorded as sections.yaml candidates (2026-08)
+  144579: 屏東縣區間測速照相系統設置地點一覽表  # 區間測速 section list, no coordinates — curated in sections.yaml by kilometre post (2026-12)
   145873: 高雄市110年固定式科技執法設備設置地點一覽表第3次公告
   146343: 新北市固定式測速照相-八里區  # per-district shard; 63 rows across the 8 new shards, 1 not already in 7320 (2026-09)
   146345: 新北市固定式測速照相-三重區
@@ -236,7 +236,7 @@ seen:
   169083: 高雄市113年不停讓行人科技執法監測系統設置地點  # superseded by the 115年 series (2026-09)
   169223: 高雄市113年輕軌沿線建置科技執法設備設置地點
   171278: 高雄市區間測速路段科技執法舉發件數一覽表
-  171349: 花蓮縣警察局設置區間測速執法地點一覽表  # 區間測速 list, XLSX/ODS/PDF only; sections.yaml candidate if XLSX support lands (2026-09)
+  171349: 花蓮縣警察局設置區間測速執法地點一覽表  # 區間測速 list, XLSX/ODS/PDF only, kilometres to the metre; curated in sections.yaml (2026-12)
   172178: 苗栗縣科技執法設備取締地點  # no coordinates, descriptions only (2026-08)
   172687: 臺東縣警察局113年固定式取締違規照相桿暨科技執法偵測設置地點  # PDF only (2026-09)
   172725: 臺中市科技執法設備(區間平均速率執法)  # 3 區間 rows, all already curated in sections.yaml (2026-09)

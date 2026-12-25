@@ -21,6 +21,10 @@ from .projection import CoordinateError, normalize_coords
 # zone, the point row is a redundant second alert — suppress it when it lies
 # within this distance of the entry→exit corridor.
 HINT_CORRIDOR_M = 400.0
+# A row its own list flags as a zone is no camera beside the road, so it may lie
+# further from the straight entry→exit line: 中仁隧道's one coordinate is the
+# middle of a curved bore, 611 m from it.
+ZONE_ROW_CORRIDOR_M = 700.0
 TWIN_ZONE_M = 3_000.0
 
 _M_PER_DEG_LAT = 110_540.0
@@ -95,8 +99,11 @@ def suppress_section_hint_points(
     source: str,
     radius_m: float = HINT_CORRIDOR_M,
 ) -> tuple[list[Camera], Counter]:
-    """Drop `source` point rows described 「A至B」 or 「…區間測速」 that lie along
-    a curated section's corridor. Dropped rows are counted, never silent.
+    """Drop the point rows that stand for a whole average-speed zone and lie along
+    a curated section's corridor: those their list flags as one (any source), and
+    `source` rows described 「A至B」 or 「…區間測速」. Dropped rows are counted, never
+    silent; a flagged zone no section covers stays as one camera and is counted
+    too, because its riders then hear nothing about their average.
 
     Run this before dedupe: a zone row is not a camera, and one left in can
     absorb the real camera standing at its first kilometre."""
@@ -109,15 +116,17 @@ def suppress_section_hint_points(
     kept: list[Camera] = []
     dropped: Counter = Counter()
     for cam in cameras:
-        if (
-            cam.source == source
-            and ("至" in cam.description or "區間" in cam.description)
-            and any(_segment_distance_m(cam.lat, cam.lon, a, b) <= radius_m for a, b in pairs)
+        described = cam.source == source and ("至" in cam.description or "區間" in cam.description)
+        corridor_m = ZONE_ROW_CORRIDOR_M if cam.zone_row else radius_m
+        if (cam.zone_row or described) and any(
+            _segment_distance_m(cam.lat, cam.lon, a, b) <= corridor_m for a, b in pairs
         ):
             dropped[f"section_hint_suppressed:{cam.description}"] += 1
             if cam.explicit_both and not _curated_both_ways(cam, pairs):
                 dropped[f"section_curated_one_way_only:{cam.description}"] += 1
         else:
+            if cam.zone_row:
+                dropped[f"section_missing:{cam.description}"] += 1
             kept.append(cam)
     return kept, dropped
 

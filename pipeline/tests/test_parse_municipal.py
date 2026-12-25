@@ -67,6 +67,7 @@ CSV_135957 = """編號,縣市,縣市代碼,行政區,科技執法種類,取締�
 CSV_25935 = """設備編號,型式,縣市,行政區,設置區域描述,設置地點_路口或路段,取締項目,座標緯度,座標經度,拍攝方向,速限,管轄單位,備註
 1,測速暨闖紅燈照相執法,桃園市,桃園區,,成功路三段235號前,超速,25.00729,121.32475,往桃園市區方向,40,桃園分局,
 15,測速暨闖紅燈照相執法,桃園市,中壢區,,中華路普忠路口,闖紅燈,24.965984,121.24136,往中壢方向,x,中壢分局,
+116,區間平均速率執法,桃園市,大溪區,,大溪區台三線31.8K至30.5K,超速,24.893774,121.324342,北向,50,大溪分局,
 """
 
 CSV_176549 = """Seq,編號,型式,測照地點,測照方向,速限,行政區,測照型式,座標緯度,座標經度
@@ -152,6 +153,8 @@ def test_25935_types_and_stable_equipment_ids():
     red = next(cam for cam in cameras if cam.id == "25935-15")
     assert red.type == "red_light"
     assert red.speed_limit is None  # 速限 is the literal "x"
+    zone = next(cam for cam in cameras if cam.id == "25935-116")
+    assert zone.zone_row and not speed.zone_row  # 型式 區間平均速率執法: sections.py replaces it
 
 
 def test_176549_type_split_and_slashed_limits():
@@ -703,6 +706,22 @@ def test_139129_tainan_tech_rows_match_the_table_across_wording_changes():
     # the bus-stop system is listed under `not_moving` in the shipped table
     assert not unresolved and stats["139129_non_moving_skipped"] == 1
     assert stats["139129_blank_rows"] == 1
+
+
+def test_139129_zone_row_is_flagged_by_the_items_the_table_remembers():
+    # Verbatim row 9 (2026-11): it no longer says 區間平均速率執法系統, and was
+    # announced as a tech camera, five kilometres from the zone.
+    from twsp_pipeline.parse import parse_139129
+
+    zone = "一、市道182線27.2248公里至28.358公里處(往高雄)，速限50公里，取締項目：超速，偵測長度：1133.2公尺。"
+    text = f'編號,行政區,設置位置,拍攝行向,速限\n9,龍崎區,"{zone}",雙向,50\n1,北區,某路與某街口,多向,50\n'
+    table = {
+        f"【區間平均速率執法系統】{zone}": ("22.939944", "120.422944"),
+        "某路與某街口【闖紅燈】": ("23.0", "120.2"),
+    }
+    cameras, unresolved, _ = parse_139129(text, "2026-12-26", geocodes=table)
+    assert not unresolved
+    assert [(c.zone_row, c.type) for c in cameras] == [(True, "tech"), (False, "red_light")]
 
 
 def test_tainan_row_without_a_table_entry_is_reported():

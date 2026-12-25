@@ -90,7 +90,7 @@ points:
   - place: "西屯區西屯路三段與遠東街口"
     city: 臺中市
     type: fixed
-    speed_limit: 50
+    speed_limit: 40
     lat: 24.191572
     lon: 120.597426
     method: "osm-junction (shared-node/in-district/clusters=1)"
@@ -105,3 +105,56 @@ points:
     method: "osm-junction (shared-node/in-district/clusters=1)"
     source: "https://data.gov.tw/dataset/83881"
     note: "both 7320 and 83881 place this junction camera 0.8–6 km from the junction (see overrides.yaml); the OSM junction is the only consistent position. No direction: the two lists contradict each other"
+  # Cameras whose list gives a wrong coordinate, put back at the kilometre their own
+  # description names (evidence in overrides.yaml). `position_source` is where the
+  # coordinate comes from.
+  - place: "國道八號東向4.2公里"
+    city: 國道
+    type: fixed
+    direction: 西向東
+    speed_limit: 80
+    lat: 23.082636
+    lon: 120.230763
+    method: "km-post (95016: 4.2K), eastbound carriageway"
+    source: "https://data.gov.tw/dataset/13940"
+    position_source: "https://data.gov.tw/dataset/95016"
+  - place: "頭份市 台1線98.3公里處"
+    city: 苗栗縣
+    type: red_light
+    direction: 南向北
+    speed_limit: 70
+    lat: 24.663716
+    lon: 120.882689
+    method: "km-post (7040 via OSM: 98K/98.5K), northbound carriageway"
+    source: "https://data.gov.tw/dataset/172174"
+    position_source: "https://data.gov.tw/dataset/7040"
+  - place: "和平區台8線17.1K近實踐橋(雙向)"
+    city: 臺中市
+    type: tech
+    direction: 雙向
+    lat: 24.173770
+    lon: 120.890030
+    method: "km-post (7040 via OSM: 17K/17.5K), 14 m from 實踐橋"
+    source: "https://data.gov.tw/dataset/170673"
+    position_source: "https://data.gov.tw/dataset/7040"
+  - place: "台62甲1號隧道出口(0.7K處)"
+    city: 基隆市
+    type: fixed
+    direction: 東南向西北
+    speed_limit: 50
+    lat: 25.139190
+    lon: 121.758570
+    method: "northbound mouth of 一號隧道 (OSM way 299979148), 0.68 km from the road's zero"
+    source: "https://data.gov.tw/dataset/7320"
+  # The northbound half of an average-speed zone that cannot be followed as one:
+  # 台61 runs 10 m away and its traffic would enter it (sections.yaml, 台15).
+  - place: "台15線鳳鼻隧道 69.5K (北向區間測速起點)"
+    city: 新竹縣
+    type: fixed
+    direction: 南向北
+    speed_limit: 60
+    lat: 24.875718
+    lon: 120.954328
+    method: "km-post (7040 via OSM: 69.5K), northbound carriageway"
+    source: "https://data.gov.tw/dataset/7320"
+    position_source: "https://data.gov.tw/dataset/7040"

@@ -124,7 +124,7 @@
     <string name="about_data_license">Voir la licence des données</string>
     <string name="about_code_title">Code et carte</string>
     <string name="about_license">Le code de l’application est open source sous licence MIT.</string>
-    <string name="about_osm">Fonds de carte © les contributeurs d’OpenStreetMap.</string>
+    <string name="about_osm">Fonds de carte, sens des routes et certaines positions © les contributeurs d’OpenStreetMap.</string>
     <string name="about_repo">Code source sur GitHub</string>
     <string name="perm_open_settings">Ouvrir les réglages de l’appli</string>
     <string name="perm_denied_hint">Android n’affiche plus la demande de permission. Accordez-la depuis la page de réglages de l’appli.</string>

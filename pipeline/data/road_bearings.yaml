@@ -10,7 +10,7 @@
 # road_bearing.py applies an entry to a camera with the same tag within
 # 30 m; an entry that matches nothing is reported by the weekly build.
 osm_extract: 2026-12-24
-examined: 1761
+examined: 1768
 corrections:
   - {lat: 22.50333, lon: 120.3820631, tag: 90, bearing: null, rule: both, off: 80, place: "林園區沿海路四段/王公路/東林西路"}
   - {lat: 22.5039531, lon: 120.3828253, tag: 0, bearing: null, rule: both, off: 67, place: "林園區王公路/沿海路四段口"}
@@ -79,7 +79,6 @@ corrections:
   - {lat: 23.080551, lon: 120.195444, tag: 270, bearing: 213, rule: km, off: 57, place: "國道八號西向0公里"}
   - {lat: 23.104445, lon: 120.28986, tag: 270, bearing: null, rule: both, off: 76, place: "西拉雅大道與大順六路口"}
   - {lat: 23.176693, lon: 120.25403, tag: 0, bearing: null, rule: both, off: 77, place: "臺19甲17.2公里與新生南路路口"}
-  - {lat: 23.189188, lon: 120.124985, tag: 0, bearing: null, rule: both, off: 72, place: "臺17線152.6公里大潭寮路口"}
   - {lat: 23.29279, lon: 120.241684, tag: 0, bearing: 53, rule: road, off: 53, place: "歡雅里臺19線105.6公里"}
   - {lat: 23.2928, lon: 120.13767, tag: 180, bearing: 235, rule: road, off: 55, place: "臺61線281.9公里"}
   - {lat: 23.298801, lon: 120.407292, tag: 0, bearing: 57, rule: km, off: 57, place: "國道三號北向318.7公里"}
@@ -110,7 +109,6 @@ corrections:
   - {lat: 24.046296, lon: 120.621996, tag: 90, bearing: null, rule: both, off: 87, place: "彰化市 彰南路( 台14線)與福興路口(省道)"}
   - {lat: 24.071048, lon: 120.638644, tag: 0, bearing: 307, rule: km, off: 53, place: "國道三號北向206.6公里"}
   - {lat: 24.07681, lon: 120.536633, tag: 0, bearing: null, rule: both, off: 53, place: "彰化市 中華路與中正路2段路口(省道)"}
-  - {lat: 24.081823, lon: 120.42038, tag: 0, bearing: 48, rule: road, off: 48, place: "鹿港鎮台61線177至168.1公里(快速道路)(20公噸以上大貨車速限80公里/小時)"}
   - {lat: 24.0841, lon: 120.552648, tag: 0, bearing: null, rule: both, off: 73, place: "彰化市 中山路與中正路口(省道)"}
   - {lat: 24.092712, lon: 120.58576, tag: 0, bearing: 305, rule: road, off: 55, place: "彰化市彰興路1段與聖安路口"}
   - {lat: 24.092823, lon: 120.538185, tag: 180, bearing: null, rule: both, off: 53, place: "彰化市金馬路2段與彰新路1段口"}
@@ -235,6 +233,7 @@ corrections:
   - {lat: 24.916126, lon: 121.732855, tag: 180, bearing: 134, rule: km, off: 46, place: "國道五號南向18.3公里"}
   - {lat: 24.916479, lon: 121.733311, tag: 0, bearing: 313, rule: km, off: 47, place: "國道五號北向18.3公里"}
   - {lat: 24.924304, lon: 121.304277, tag: 0, bearing: 63, rule: km, off: 63, place: "國道三號北向57公里"}
+  - {lat: 24.92931, lon: 121.17656, tag: 0, bearing: 59, rule: km, off: 59, place: "國道一號北向66.6公里"}
   - {lat: 24.949272, lon: 121.701534, tag: 180, bearing: 107, rule: km, off: 73, place: "國道五號南向13.3公里"}
   - {lat: 24.958472, lon: 121.539182, tag: 0, bearing: 79, rule: km, off: 79, place: "國道三號北向29.1公里"}
   - {lat: 24.959269, lon: 121.324863, tag: 90, bearing: 173, rule: km, off: 83, place: "國道二號東向18.5公里"}
@@ -258,7 +257,10 @@ corrections:
   - {lat: 25.020859, lon: 121.52018, tag: 0, bearing: null, rule: both, off: 77, place: "水源快速道路同安街口"}
   - {lat: 25.021392, lon: 121.276284, tag: 0, bearing: 225, rule: km, off: 135, place: "國道1號南向51.8 公里"}
   - {lat: 25.02259143, lon: 121.554377, tag: 90, bearing: 135, rule: road, off: 45, place: "和平東路3段 228巷口"}
+  - {lat: 25.026071, lon: 121.281865, tag: 180, bearing: 226, rule: km, off: 46, place: "國道一號南向51.195公里"}
   - {lat: 25.029551, lon: 121.610569, tag: 0, bearing: 57, rule: km, off: 57, place: "國道三號北向17.1公里"}
+  - {lat: 25.03376, lon: 121.6176, tag: 0, bearing: 57, rule: km, off: 57, place: "國道3號北向16.3 公里"}
+  - {lat: 25.03529, lon: 121.62005, tag: 0, bearing: 53, rule: km, off: 53, place: "國道3號北向16 公里"}
   - {lat: 25.041563, lon: 121.24468, tag: 0, bearing: 45, rule: road, off: 45, place: "南青路與大華北街口(台31線往南崁方向)"}
   - {lat: 25.04299, lon: 121.51869, tag: 270, bearing: null, rule: both, off: 75, place: "中山南路近濟南路1段口"}
   - {lat: 25.046332, lon: 121.218629, tag: 90, bearing: 158, rule: km, off: 68, place: "國道二號東向2.4公里"}
@@ -266,6 +268,7 @@ corrections:
   - {lat: 25.049833, lon: 121.217197, tag: 270, bearing: 338, rule: km, off: 68, place: "國道二號西向2公里"}
   - {lat: 25.055336, lon: 121.402562, tag: 0, bearing: 97, rule: km, off: 97, place: "國道一號北向37公里"}
   - {lat: 25.060703, lon: 121.332635, tag: 180, bearing: 229, rule: km, off: 49, place: "國道一號五楊南向44.6公里"}
+  - {lat: 25.061484, lon: 121.415468, tag: 180, bearing: 235, rule: km, off: 55, place: "國道一號南向35.56公里"}
   - {lat: 25.063947, lon: 121.601696, tag: 0, bearing: 82, rule: km, off: 82, place: "國道一號汐五北向16公里"}
   - {lat: 25.064278, lon: 121.601444, tag: 180, bearing: 262, rule: km, off: 82, place: "國道一號汐五南向16.1公里"}
   - {lat: 25.065003, lon: 121.383882, tag: 0, bearing: 82, rule: km, off: 82, place: "國道一號五楊北向38.8公里"}
@@ -284,6 +287,7 @@ corrections:
   - {lat: 25.075502, lon: 121.471292, tag: 180, bearing: 284, rule: km, off: 104, place: "國道一號汐五南向29.5公里"}
   - {lat: 25.075933, lon: 121.68742, tag: 0, bearing: 56, rule: road, off: 56, place: "明德三路(長春貨櫃)"}
   - {lat: 25.075938, lon: 121.466354, tag: 180, bearing: 272, rule: km, off: 92, place: "國道一號南向30公里"}
+  - {lat: 25.0767, lon: 121.49827, tag: 180, bearing: 255, rule: km, off: 75, place: "國道一號南向26.8公里"}
   - {lat: 25.079277, lon: 121.16765, tag: 0, bearing: null, rule: both, off: 68, place: "台61線29.5K(高架)"}
   - {lat: 25.079788, lon: 121.16879, tag: 180, bearing: null, rule: both, off: 69, place: "台61線29.3K(高架)"}
   - {lat: 25.083538, lon: 121.74865, tag: 0, bearing: null, rule: both, off: 67, place: "東勢街、暖濃橋口"}
@@ -291,7 +295,6 @@ corrections:
   - {lat: 25.089865, lon: 121.51818, tag: 180, bearing: null, rule: both, off: 71, place: "承德路4段福港街口"}
   - {lat: 25.090446, lon: 121.707184, tag: 0, bearing: null, rule: both, off: 66, place: "明德二路2之1號前"}
   - {lat: 25.10638054, lon: 121.5163087, tag: 180, bearing: null, rule: both, off: 49, place: "文林北路 明德路口"}
-  - {lat: 25.108156, lon: 121.7289569, tag: 0, bearing: null, rule: both, off: 55, place: "暖暖區 八堵路127巷口(往市區方向)"}
   - {lat: 25.108156, lon: 121.7289569, tag: 180, bearing: null, rule: both, off: 55, place: "暖暖區 八堵路127巷口(往七堵方向)"}
   - {lat: 25.1082635, lon: 121.7291361, tag: 180, bearing: null, rule: both, off: 57, place: "暖暖區 八堵火車站前"}
   - {lat: 25.108835, lon: 121.730316, tag: 180, bearing: null, rule: both, off: 64, place: "八堵路、水源路口南側花圃(北往南)"}

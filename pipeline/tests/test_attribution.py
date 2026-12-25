@@ -1,7 +1,7 @@
 """The in-app attribution must credit every dataset the pipeline ingests
 (Open Government Data License v1.0 requires source attribution) — the parsed
 sources in cli.DATASETS and every data.gov.tw dataset the curated sections
-and curated points cite as their source."""
+and curated points cite as their source or as the source of a position."""
 
 import re
 from pathlib import Path
@@ -22,7 +22,8 @@ def test_about_screen_lists_every_ingested_dataset():
     credited = {int(x) for x in re.findall(r"\d+", match.group(1))}
     ingested = {dataset_id for dataset_id, _, _ in DATASETS if isinstance(dataset_id, int)}
     curated_yaml = SECTIONS.read_text(encoding="utf-8") + CURATED_POINTS.read_text(encoding="utf-8")
-    cited = {int(x) for x in re.findall(r'^\s+source: "https://data\.gov\.tw/dataset/(\d+)"', curated_yaml, re.M)}
+    link = r'^\s+(?:position_)?source: "https://data\.gov\.tw/dataset/(\d+)"'
+    cited = {int(x) for x in re.findall(link, curated_yaml, re.M)}
     expected = ingested | cited
     assert credited == expected, f"missing={expected - credited} extra={credited - expected}"
 

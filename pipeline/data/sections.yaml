@@ -12,6 +12,8 @@
 #                 two independent government km-coordinate anchors; the
 #                 road-length/km-span scale and a witness coordinate from
 #                 the zone's own row are the checksums.
+#   km-post     — endpoints placed between the 公路局 kilometre posts of the road
+#                 (2026-12 batch below, which also explains its other methods).
 # Bearings are the local direction of travel at each endpoint. length_m is
 # the distance the running average is computed over and always matches the
 # endpoint pair used.
@@ -94,7 +96,9 @@ sections:
     source: "https://data.gov.tw/dataset/7320"
 
   # ── Taipei tunnels (7320; enforced both directions). Endpoints are OSM
-  # bore portals; witness coordinates 402 m / 217 m from a portal.
+  # bore portals; witness coordinates 402 m / 217 m from a portal. Until 2026-12-26
+  # the southbound entries carried the northbound bores' portals, 40–58 m and 31 m
+  # beside their own: with 15 m of GPS error 自強隧道's exit was missed.
   - id: ziqiang-nb
     name: 自強隧道 北向 (大直→士林)
     city: 臺北市
@@ -107,17 +111,17 @@ sections:
     name: 自強隧道 南向 (士林→大直)
     city: 臺北市
     speed_limit_kmh: 50
-    length_m: 826
-    entry: { lat: 25.094426, lon: 121.548898, bearing_deg: 175 }
-    exit: { lat: 25.086978, lon: 121.549595, bearing_deg: 175 }
+    length_m: 827
+    entry: { lat: 25.094419, lon: 121.548506, bearing_deg: 176 }
+    exit: { lat: 25.086994, lon: 121.549016, bearing_deg: 176 }
     source: "https://data.gov.tw/dataset/7320"
   - id: xinhai-sb
     name: 辛亥隧道 南向 (大安→文山)
     city: 臺北市
     speed_limit_kmh: 50
     length_m: 487
-    entry: { lat: 25.013323, lon: 121.554132, bearing_deg: 138 }
-    exit: { lat: 25.010071, lon: 121.557383, bearing_deg: 138 }
+    entry: { lat: 25.013140, lon: 121.553897, bearing_deg: 138 }
+    exit: { lat: 25.009891, lon: 121.557141, bearing_deg: 138 }
     source: "https://data.gov.tw/dataset/7320"
   - id: xinhai-nb
     name: 辛亥隧道 北向 (文山→大安)
@@ -449,73 +453,531 @@ sections:
     exit: { lat: 24.8705956, lon: 121.3751827, bearing_deg: 68 }
     source: "https://data.gov.tw/dataset/126156"
 
-# ── CANDIDATES — known zones that did NOT pass verification; do not enable
-# without resolving the noted problem. Coordinates are the 7320 row witness.
-# The planned in-app gantry-marking feature (docs/roadmap.md) is the intended
-# way to resolve these: one tap at each gantry while riding = ground truth.
+  # ═══ 2026-12 batch: every zone the national list flags (「(區間測速)」 in its
+  # `direct` column) and no section covered — 27 stretches, 51 sections.
+  # 7320 gives one coordinate per zone, so the far end comes from (km-post) the
+  # 公路局 kilometre posts (data.gov.tw 7040, as imported into OpenStreetMap),
+  # (pair) a county list that has both gantries, (exact) a county list with
+  # metre-exact kilometres walked from the listed gantry, or (tunnel) the bore's
+  # mouths, because no GPS fix exists at a gantry inside. Each end is snapped to
+  # its own carriageway and length_m is the road walked between the two points;
+  # quoted per zone: that walk against the official length. Where the posts and
+  # a listed gantry disagree by 100-odd metres the outer one is used, so "end of
+  # zone" is never said too early.
+  #
+  # ── 宜蘭 ─────────────────────────────────────────────────────────────────
+  # 台9 北宜, the 九彎十八拐 side. pair: 宜蘭's list gives the entry gantry of each
+  # direction. Walk 11869 / 11868 m vs 12000 m; the gantries are 2.6 km apart as
+  # the crow flies.
+  - id: tai9-beiyi-56-sb
+    name: 臺9線 北宜 56.6K→68.6K 往頭城
+    city: 宜蘭縣
+    speed_limit_kmh: 40
+    length_m: 11869
+    entry: { lat: 24.865280, lon: 121.775915, bearing_deg: 57 }
+    exit: { lat: 24.849066, lon: 121.793812, bearing_deg: 208 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: tai9-beiyi-56-nb
+    name: 臺9線 北宜 68.6K→56.6K 往坪林
+    city: 宜蘭縣
+    speed_limit_kmh: 40
+    length_m: 11868
+    entry: { lat: 24.849033, lon: 121.793879, bearing_deg: 27 }
+    exit: { lat: 24.865280, lon: 121.775915, bearing_deg: 237 }
+    source: "https://data.gov.tw/dataset/7320"
+  # 台9 東澳隧道. tunnel: the gantries (108K269→110K995, 110K960→108K224) stand
+  # 270–350 m inside the bore, so the average runs over 3.35 km instead of 2.73.
+  - id: dongao-tunnel-sb
+    name: 台9 東澳隧道 南向
+    city: 宜蘭縣
+    speed_limit_kmh: 70
+    length_m: 3349
+    entry: { lat: 24.562872, lon: 121.843036, bearing_deg: 206 }
+    exit: { lat: 24.533700, lon: 121.834938, bearing_deg: 201 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: dongao-tunnel-nb
+    name: 台9 東澳隧道 北向
+    city: 宜蘭縣
+    speed_limit_kmh: 70
+    length_m: 3378
+    entry: { lat: 24.533583, lon: 121.835285, bearing_deg: 23 }
+    exit: { lat: 24.562980, lon: 121.843565, bearing_deg: 26 }
+    source: "https://data.gov.tw/dataset/7320"
+  # ── 新竹縣 ────────────────────────────────────────────────────────────────
+  # 台15 鳳鼻隧道 66.3K→69.5K, southbound only. km-post, walk 3226 m vs 3200 m,
+  # then moved 640 m upstream: 台61 runs 8–20 m beside 台15 from 375 m before the
+  # gantry, and its traffic would enter this zone (limit 60) by mistake; here it
+  # is 110 m away. Northbound the two roads stay 10 m apart for more than a
+  # kilometre before the gantry, so that direction is a point alert at 69.5K
+  # (curated_points.yaml).
+  - id: tai15-fengbi-sb
+    name: 台15 南向 66.3K→69.5K (鳳鼻隧道)
+    city: 新竹縣
+    speed_limit_kmh: 60
+    length_m: 3866
+    entry: { lat: 24.904011, lon: 120.973626, bearing_deg: 219 }
+    exit: { lat: 24.875753, lon: 120.954006, bearing_deg: 187 }
+    source: "https://data.gov.tw/dataset/172950"
+  # 台3 82.2K→84.3K. Listed gantry + km-post: walk 2284 / 2293 m vs 2100 m (the
+  # gantry stands 178 m before the 82.2K position; posts alone give 2099 m).
+  - id: tai3-emei-sb
+    name: 台3 南向 82.2K→84.3K (北埔–峨眉)
+    city: 新竹縣
+    speed_limit_kmh: 60
+    length_m: 2284
+    entry: { lat: 24.703550, lon: 121.047082, bearing_deg: 234 }
+    exit: { lat: 24.691963, lon: 121.031891, bearing_deg: 199 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: tai3-emei-nb
+    name: 台3 北向 84.3K→82.2K (峨眉–北埔)
+    city: 新竹縣
+    speed_limit_kmh: 60
+    length_m: 2293
+    entry: { lat: 24.691963, lon: 121.031891, bearing_deg: 19 }
+    exit: { lat: 24.703451, lon: 121.047176, bearing_deg: 47 }
+    source: "https://data.gov.tw/dataset/7320"
+  # ── 苗栗 ─────────────────────────────────────────────────────────────────
+  # 台3 103.2K→108K. Listed gantry (112 m before 103.2K) + km-post: walk 4901 /
+  # 4939 m vs 4800 m.
+  - id: tai3-sanwan-sb
+    name: 台3 南向 103.2K→108K (三灣–獅潭)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 4901
+    entry: { lat: 24.614066, lon: 120.952353, bearing_deg: 128 }
+    exit: { lat: 24.582960, lon: 120.942729, bearing_deg: 223 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: tai3-sanwan-nb
+    name: 台3 北向 108K→103.2K (獅潭–三灣)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 4939
+    entry: { lat: 24.582960, lon: 120.942729, bearing_deg: 43 }
+    exit: { lat: 24.614066, lon: 120.952353, bearing_deg: 308 }
+    source: "https://data.gov.tw/dataset/7320"
+  # 台3 114.3K→123.6K. km-post both ends: walk 9274 m vs 9300 m. Named in the same
+  # national row as 103.2K→108K, whose coordinate it shares: silent until now.
+  - id: tai3-shitan-sb
+    name: 台3 南向 114.3K→123.6K (獅潭)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 9274
+    entry: { lat: 24.535644, lon: 120.918356, bearing_deg: 172 }
+    exit: { lat: 24.469382, lon: 120.886796, bearing_deg: 153 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: tai3-shitan-nb
+    name: 台3 北向 123.6K→114.3K (獅潭)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 9274
+    entry: { lat: 24.469382, lon: 120.886796, bearing_deg: 333 }
+    exit: { lat: 24.535644, lon: 120.918356, bearing_deg: 352 }
+    source: "https://data.gov.tw/dataset/7320"
+  # 台13甲 8.3K→9.5K and 9.8K→11K. km-post both ends: walks 1188 / 1189 m and
+  # 1172 / 1171 m vs 1200 m; the listed gantry is 62 m inside the first zone.
+  - id: tai13a-8-sb
+    name: 台13甲 南向 8.3K→9.5K (造橋)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 1188
+    entry: { lat: 24.633195, lon: 120.857703, bearing_deg: 231 }
+    exit: { lat: 24.625242, lon: 120.850593, bearing_deg: 237 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: tai13a-8-nb
+    name: 台13甲 北向 9.5K→8.3K (造橋)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 1189
+    entry: { lat: 24.625184, lon: 120.850637, bearing_deg: 56 }
+    exit: { lat: 24.633126, lon: 120.857751, bearing_deg: 46 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: tai13a-9-sb
+    name: 台13甲 南向 9.8K→11K (造橋)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 1172
+    entry: { lat: 24.624046, lon: 120.848319, bearing_deg: 240 }
+    exit: { lat: 24.616816, lon: 120.840097, bearing_deg: 241 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: tai13a-9-nb
+    name: 台13甲 北向 11K→9.8K (造橋)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 1171
+    entry: { lat: 24.616732, lon: 120.840150, bearing_deg: 60 }
+    exit: { lat: 24.623952, lon: 120.848360, bearing_deg: 60 }
+    source: "https://data.gov.tw/dataset/7320"
+  # 縣道140 16.2K→16.9K and 23.1K→25.1K (one zone until the viaduct between them
+  # was taken out). No posts on county roads: linear-ref between the listed 16.2K
+  # gantry, the 19.9K camera and the 台3 junction (25.55K); 苗52 (15.2K) and 苗51
+  # (15.8K) fall within 120 m of the same line. Walks 721 / 722 m vs 700 m,
+  # 1941 / 1945 m vs 2000 m. VERIFY on first ride: ends ±100 m.
+  - id: r140-sanyi-eb
+    name: 縣道140 東向 16.2K→16.9K (三義)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 721
+    entry: { lat: 24.345017, lon: 120.744486, bearing_deg: 135 }
+    exit: { lat: 24.340213, lon: 120.749266, bearing_deg: 141 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: r140-sanyi-wb
+    name: 縣道140 西向 16.9K→16.2K (三義)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 722
+    entry: { lat: 24.340258, lon: 120.749326, bearing_deg: 321 }
+    exit: { lat: 24.345071, lon: 120.744545, bearing_deg: 315 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: r140-zhuolan-eb
+    name: 縣道140 東向 23.1K→25.1K (卓蘭)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 1941
+    entry: { lat: 24.323892, lon: 120.802530, bearing_deg: 120 }
+    exit: { lat: 24.312070, lon: 120.816491, bearing_deg: 142 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: r140-zhuolan-wb
+    name: 縣道140 西向 25.1K→23.1K (卓蘭)
+    city: 苗栗縣
+    speed_limit_kmh: 60
+    length_m: 1945
+    entry: { lat: 24.312133, lon: 120.816583, bearing_deg: 323 }
+    exit: { lat: 24.323950, lon: 120.802566, bearing_deg: 300 }
+    source: "https://data.gov.tw/dataset/7320"
+  # ── 南投 ─────────────────────────────────────────────────────────────────
+  # 臺21線 53.8K→51.1K north, 51.1K→53.9K south. km-post both ends: walks 2694 /
+  # 2807 m vs 2729.2 / 2800.3 m in 南投's list; its one coordinate is 94 m from the
+  # 51.1K position.
+  - id: tai21-yuchi-nb
+    name: 臺21線 北向 53.8K→51.1K (魚池–埔里)
+    city: 南投縣
+    speed_limit_kmh: 60
+    length_m: 2694
+    entry: { lat: 23.921611, lon: 120.922799, bearing_deg: 357 }
+    exit: { lat: 23.942326, lon: 120.929769, bearing_deg: 41 }
+    source: "https://data.gov.tw/dataset/171261"
+  - id: tai21-yuchi-sb
+    name: 臺21線 南向 51.1K→53.9K (埔里–魚池)
+    city: 南投縣
+    speed_limit_kmh: 60
+    length_m: 2807
+    entry: { lat: 23.942326, lon: 120.929769, bearing_deg: 221 }
+    exit: { lat: 23.920663, lon: 120.922744, bearing_deg: 164 }
+    source: "https://data.gov.tw/dataset/171261"
+  # ── 屏東 ─────────────────────────────────────────────────────────────────
+  # 台1 佳冬戰備道 429.5K→433K. Listed gantry + km-post (the cameras of southern
+  # 台1 count 0.44 km more than the posts): walk 3578 m vs 3500 m.
+  - id: tai1-jiadong-sb
+    name: 台1 南向 429.5K→433K (佳冬戰備道)
+    city: 屏東縣
+    speed_limit_kmh: 70
+    length_m: 3578
+    entry: { lat: 22.442277, lon: 120.563053, bearing_deg: 136 }
+    exit: { lat: 22.416978, lon: 120.584215, bearing_deg: 163 }
+    source: "https://data.gov.tw/dataset/144579"
+  - id: tai1-jiadong-nb
+    name: 台1 北向 433K→429.5K (佳冬戰備道)
+    city: 屏東縣
+    speed_limit_kmh: 70
+    length_m: 3579
+    entry: { lat: 22.417038, lon: 120.584295, bearing_deg: 343 }
+    exit: { lat: 22.442362, lon: 120.563149, bearing_deg: 316 }
+    source: "https://data.gov.tw/dataset/144579"
+  # 台26 尖山 8.4K→13.2K south, 13.7K→8.5K north. Listed gantry (42 m from 8.4K) +
+  # km-post: walks 4763 / 5208 m vs 4800 / 5200 m.
+  - id: tai26-jianshan-sb
+    name: 台26 南向 8.4K→13.2K (尖山)
+    city: 屏東縣
+    speed_limit_kmh: 70
+    length_m: 4763
+    entry: { lat: 22.140091, lon: 120.702170, bearing_deg: 144 }
+    exit: { lat: 22.101344, lon: 120.716528, bearing_deg: 170 }
+    source: "https://data.gov.tw/dataset/144579"
+  - id: tai26-jianshan-nb
+    name: 台26 北向 13.7K→8.5K (尖山)
+    city: 屏東縣
+    speed_limit_kmh: 70
+    length_m: 5208
+    entry: { lat: 22.096940, lon: 120.717151, bearing_deg: 342 }
+    exit: { lat: 22.139708, lon: 120.702616, bearing_deg: 324 }
+    source: "https://data.gov.tw/dataset/144579"
+  # 台9 草埔森永隧道. tunnel: only 屏東's part of the bore is enforced (434.4K→437.2K,
+  # 437.2K→434.3K, about 2.8 of 4.6 km) and both gantries are inside it, so the
+  # average covers the whole bore. Eastbound the old road over 壽卡 (台9戊) forks off
+  # 60 m before the mouth, and its riders must not enter this zone: it would hide
+  # their own (shouka) from them. So the entry is 20 m inside, and its bearing is
+  # turned on purpose: the tunnel road heads 20°, the old one 57° or more.
+  - id: caopu-tunnel-wb
+    name: 台9 草埔森永隧道 往屏東
+    city: 屏東縣
+    speed_limit_kmh: 70
+    length_m: 4627
+    entry: { lat: 22.264659, lon: 120.837637, bearing_deg: 229 }
+    exit: { lat: 22.239391, lon: 120.803945, bearing_deg: 198 }
+    source: "https://data.gov.tw/dataset/144579"
+  - id: caopu-tunnel-eb
+    name: 台9 草埔森永隧道 往臺東
+    city: 屏東縣
+    speed_limit_kmh: 70
+    length_m: 4588
+    entry: { lat: 22.239418, lon: 120.804178, bearing_deg: 345 }
+    exit: { lat: 22.264347, lon: 120.837748, bearing_deg: 47 }
+    source: "https://data.gov.tw/dataset/144579"
+  # ── 花蓮 ─────────────────────────────────────────────────────────────────
+  # 臺11線 24K+176→26K+624 south, 26K+582→24K+128 north. exact: 2447.8 / 2454.2 m
+  # walked from the listed gantry, which the posts put 6 m from 24K+152.
+  - id: tai11-shuilian-sb
+    name: 臺11線 南向 24.2K→26.6K (水璉)
+    city: 花蓮縣
+    speed_limit_kmh: 50
+    length_m: 2448
+    entry: { lat: 23.778925, lon: 121.560597, bearing_deg: 193 }
+    exit: { lat: 23.767868, lon: 121.560843, bearing_deg: 193 }
+    source: "https://data.gov.tw/dataset/171349"
+  - id: tai11-shuilian-nb
+    name: 臺11線 北向 26.6K→24.1K (水璉)
+    city: 花蓮縣
+    speed_limit_kmh: 50
+    length_m: 2454
+    entry: { lat: 23.767811, lon: 121.560838, bearing_deg: 13 }
+    exit: { lat: 23.778925, lon: 121.560597, bearing_deg: 13 }
+    source: "https://data.gov.tw/dataset/171349"
+  # 台9 中仁隧道. tunnel: two chained zones per direction (149K257→151K756→153K987,
+  # 153K718→151K434→149K066) whose middle gantry no GPS fix can see. Walks 4831 /
+  # 4727 m vs 4730 / 4652 m. Southbound the old road (臺9丁線, limit 40) passes 40 m
+  # from the mouth. The entry bearing is turned on purpose to leave its riders out:
+  # the tunnel road heads 227–234° there, the old one 176–203°.
+  - id: zhongren-tunnel-sb
+    name: 台9 中仁隧道 南向
+    city: 花蓮縣
+    speed_limit_kmh: 70
+    length_m: 4821
+    entry: { lat: 24.278508, lon: 121.744369, bearing_deg: 265 }
+    exit: { lat: 24.248183, lon: 121.714880, bearing_deg: 201 }
+    source: "https://data.gov.tw/dataset/171349"
+  - id: zhongren-tunnel-nb
+    name: 台9 中仁隧道 北向
+    city: 花蓮縣
+    speed_limit_kmh: 70
+    length_m: 4727
+    entry: { lat: 24.248411, lon: 121.715241, bearing_deg: 25 }
+    exit: { lat: 24.278205, lon: 121.744341, bearing_deg: 54 }
+    source: "https://data.gov.tw/dataset/171349"
+  # 台9 仁水隧道. tunnel: gantries about 100 m inside each mouth (155K207→157K976,
+  # 157K888→155K122). Walk 2963 m vs 2769 / 2766 m.
+  - id: renshui-tunnel-sb
+    name: 台9 仁水隧道 南向
+    city: 花蓮縣
+    speed_limit_kmh: 60
+    length_m: 2963
+    entry: { lat: 24.238670, lon: 121.709931, bearing_deg: 217 }
+    exit: { lat: 24.220368, lon: 121.689306, bearing_deg: 198 }
+    source: "https://data.gov.tw/dataset/171349"
+  - id: renshui-tunnel-nb
+    name: 台9 仁水隧道 北向
+    city: 花蓮縣
+    speed_limit_kmh: 60
+    length_m: 2963
+    entry: { lat: 24.220368, lon: 121.689306, bearing_deg: 18 }
+    exit: { lat: 24.238670, lon: 121.709931, bearing_deg: 37 }
+    source: "https://data.gov.tw/dataset/171349"
+  # 臺9丁線, the old 蘇花公路 from 和仁 to 和平 (64K013→59K524, 59K573→64K045).
+  # exact: 4488.8 / 4472.4 m walked from the listed gantry, which stands 230 m
+  # inside 和仁隧道, so that end is the tunnel mouth. Southbound the entry is 250 m
+  # late: at 59K573 the new road is 56 m away and enters 中仁隧道 there.
+  - id: tai9d-hezhong-nb
+    name: 臺9丁線 北向 64K→59.5K (和中)
+    city: 花蓮縣
+    speed_limit_kmh: 40
+    length_m: 4724
+    entry: { lat: 24.244861, lon: 121.721456, bearing_deg: 96 }
+    exit: { lat: 24.278603, lon: 121.744906, bearing_deg: 1 }
+    source: "https://data.gov.tw/dataset/171349"
+  - id: tai9d-hezhong-sb
+    name: 臺9丁線 南向 59.6K→64K (和中)
+    city: 花蓮縣
+    speed_limit_kmh: 40
+    length_m: 4425
+    entry: { lat: 24.276171, lon: 121.743742, bearing_deg: 202 }
+    exit: { lat: 24.244861, lon: 121.721456, bearing_deg: 276 }
+    source: "https://data.gov.tw/dataset/171349"
+  # ── 彰化 ─────────────────────────────────────────────────────────────────
+  # 台61 177K→168.1K, northbound only. linear-ref: listed gantry and the 157.8K
+  # gantry above, scale 1.007 (the 170.11K camera: 1.013). Walk 8960 m vs 8900 m.
+  - id: tai61-lukang-nb
+    name: 台61 北向 177K→168.1K (鹿港–伸港)
+    city: 彰化縣
+    speed_limit_kmh: 90
+    length_m: 8960
+    entry: { lat: 24.081844, lon: 120.420359, bearing_deg: 47 }
+    exit: { lat: 24.152824, lon: 120.455555, bearing_deg: 36 }
+    source: "https://data.gov.tw/dataset/7320"
+  # ── 基隆 ─────────────────────────────────────────────────────────────────
+  # 台62甲, tunnel 3 → 東海街 exit, northbound only. The 3.7K camera and tunnel 1
+  # (0.7K) put the road's zero within 50 m of its west end; the exit meets 東海街
+  # at 0.46K. The entry is 100 m past the listed gantry: that one is 44 m from the
+  # mouth, too close for the first GPS fix after a 1.2 km bore.
+  # VERIFY on first ride: which of the two 東海街 junctions ends the zone.
+  - id: tai62a-donghai-nb
+    name: 台62甲 北向 三號隧道→東海街出口
+    city: 基隆市
+    speed_limit_kmh: 50
+    length_m: 3027
+    entry: { lat: 25.125411, lon: 121.778811, bearing_deg: 325 }
+    exit: { lat: 25.140576, lon: 121.757055, bearing_deg: 307 }
+    source: "https://data.gov.tw/dataset/7320"
+  # ── 高雄 ─────────────────────────────────────────────────────────────────
+  # 松藝路. pair: 高雄's list gives the entry gantry of each direction. Walk 1326 m.
+  - id: songyi-sb
+    name: 松藝路 南向 (鳥松)
+    city: 高雄市
+    speed_limit_kmh: 50
+    length_m: 1326
+    entry: { lat: 22.669718, lon: 120.343043, bearing_deg: 196 }
+    exit: { lat: 22.659157, lon: 120.340770, bearing_deg: 125 }
+    source: "https://data.gov.tw/dataset/176559"
+  - id: songyi-nb
+    name: 松藝路 北向 (鳥松)
+    city: 高雄市
+    speed_limit_kmh: 50
+    length_m: 1326
+    entry: { lat: 22.659157, lon: 120.340770, bearing_deg: 305 }
+    exit: { lat: 22.669718, lon: 120.343043, bearing_deg: 16 }
+    source: "https://data.gov.tw/dataset/176559"
+  # 台3 389.5K→392.5K. km-post (southern 台3 counts 0.52 km less than the posts) +
+  # listed gantry (74 m from 392.5K): walk 2945 m vs 3000 m.
+  - id: tai3-neimen-sb
+    name: 台3 南向 389.5K→392.5K (內門)
+    city: 高雄市
+    speed_limit_kmh: 60
+    length_m: 2945
+    entry: { lat: 23.001131, lon: 120.468373, bearing_deg: 201 }
+    exit: { lat: 22.975602, lon: 120.468710, bearing_deg: 194 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: tai3-neimen-nb
+    name: 台3 北向 392.5K→389.5K (內門)
+    city: 高雄市
+    speed_limit_kmh: 60
+    length_m: 2945
+    entry: { lat: 22.975602, lon: 120.468710, bearing_deg: 14 }
+    exit: { lat: 23.001131, lon: 120.468373, bearing_deg: 21 }
+    source: "https://data.gov.tw/dataset/7320"
+  # 市道182 28.9K→31.8K. linear-ref: 高雄 counts from the road's origin before 2018,
+  # 0.64 km further east. With that the listed gantry (28.892K near 山南宮) and
+  # 紫雲宮 (33.75K in the 2019 announcement) both fall within 15 m. Walk 2900 m.
+  - id: r182-neimen-eb
+    name: 市道182 東向 28.9K→31.8K (內門)
+    city: 高雄市
+    speed_limit_kmh: 50
+    length_m: 2900
+    entry: { lat: 22.924800, lon: 120.421619, bearing_deg: 43 }
+    exit: { lat: 22.920912, lon: 120.438796, bearing_deg: 49 }
+    source: "https://data.gov.tw/dataset/7320"
+  - id: r182-neimen-wb
+    name: 市道182 西向 31.8K→28.9K (內門)
+    city: 高雄市
+    speed_limit_kmh: 50
+    length_m: 2900
+    entry: { lat: 22.920912, lon: 120.438796, bearing_deg: 229 }
+    exit: { lat: 22.924800, lon: 120.421619, bearing_deg: 223 }
+    source: "https://data.gov.tw/dataset/7320"
+  # ── 臺南 ─────────────────────────────────────────────────────────────────
+  # 市道182 27.2248K→28.358K, 28.3378K→27.1907K. linear-ref: measured from the
+  # road's origin, the 27.68K, 28.23K and 28.5K cameras fall within 80 m. The
+  # lengths are official (1133.2 / 1147.1 m). 7320 puts this zone at km 22.2, five
+  # kilometres short (overrides.yaml).
+  - id: r182-longqi-eb
+    name: 市道182 27.2K→28.4K 往高雄 (龍崎)
+    city: 臺南市
+    speed_limit_kmh: 50
+    length_m: 1133
+    entry: { lat: 22.939944, lon: 120.422944, bearing_deg: 207 }
+    exit: { lat: 22.931128, lon: 120.420914, bearing_deg: 181 }
+    source: "https://data.gov.tw/dataset/139129"
+  - id: r182-longqi-wb
+    name: 市道182 28.3K→27.2K 往關廟 (龍崎)
+    city: 臺南市
+    speed_limit_kmh: 50
+    length_m: 1143
+    entry: { lat: 22.931324, lon: 120.420983, bearing_deg: 353 }
+    exit: { lat: 22.940184, lon: 120.423172, bearing_deg: 24 }
+    source: "https://data.gov.tw/dataset/139129"
+  # ── 桃園 ─────────────────────────────────────────────────────────────────
+  # pair: 桃園's list gives the entry gantry of each direction. Walks 1198 / 1190 m
+  # (台3 30.5K→31.8K), 1121 / 1111 m (50.5K→51.7K), 1267 / 1259 m (萬壽路 18.9K→20K).
+  - id: tai3-daxi-sb
+    name: 台3 南向 30.5K→31.8K (大溪)
+    city: 桃園市
+    speed_limit_kmh: 50
+    length_m: 1198
+    entry: { lat: 24.896081, lon: 121.333066, bearing_deg: 339 }
+    exit: { lat: 24.893783, lon: 121.324353, bearing_deg: 321 }
+    source: "https://data.gov.tw/dataset/25935"
+  - id: tai3-daxi-nb
+    name: 台3 北向 31.8K→30.5K (大溪)
+    city: 桃園市
+    speed_limit_kmh: 50
+    length_m: 1190
+    entry: { lat: 24.893731, lon: 121.324295, bearing_deg: 141 }
+    exit: { lat: 24.896075, lon: 121.332983, bearing_deg: 155 }
+    source: "https://data.gov.tw/dataset/25935"
+  - id: tai3-longtan-sb
+    name: 台3 南向 50.5K→51.7K (龍潭)
+    city: 桃園市
+    speed_limit_kmh: 60
+    length_m: 1121
+    entry: { lat: 24.852141, lon: 121.204515, bearing_deg: 163 }
+    exit: { lat: 24.844026, lon: 121.210983, bearing_deg: 152 }
+    source: "https://data.gov.tw/dataset/25935"
+  - id: tai3-longtan-nb
+    name: 台3 北向 51.7K→50.5K (龍潭)
+    city: 桃園市
+    speed_limit_kmh: 60
+    length_m: 1111
+    entry: { lat: 24.844073, lon: 121.211057, bearing_deg: 332 }
+    exit: { lat: 24.852098, lon: 121.204609, bearing_deg: 343 }
+    source: "https://data.gov.tw/dataset/25935"
+  - id: wanshou-sb
+    name: 萬壽路一段 18.9K→20K 往龜山
+    city: 桃園市
+    speed_limit_kmh: 50
+    length_m: 1267
+    entry: { lat: 25.011753, lon: 121.375626, bearing_deg: 250 }
+    exit: { lat: 25.004213, lon: 121.368333, bearing_deg: 198 }
+    source: "https://data.gov.tw/dataset/25935"
+  - id: wanshou-nb
+    name: 萬壽路一段 20K→18.8K 往迴龍
+    city: 桃園市
+    speed_limit_kmh: 50
+    length_m: 1259
+    entry: { lat: 25.004205, lon: 121.368418, bearing_deg: 17 }
+    exit: { lat: 25.011687, lon: 121.375656, bearing_deg: 69 }
+    source: "https://data.gov.tw/dataset/25935"
+
+# ── CANDIDATES — zones that are not shipped, and why.
 #
-#  台9  東澳隧道 北向 110K960→108K224, limit 70, witness 24.536793,121.836655
-#       → zone (2736 m) is shorter than the OSM bore (3360 m): gantries sit
-#         inside the tunnel; needs km referencing on 台9, not portals.
-#  台61 觀音–新屋 41.5K→46.9K (高架), limit 90, witness 25.035498,121.060905
-#       → the two 7320 km anchors nearby (39.6K/50.8K) imply an impossible
-#         road/km scale (0.49); at least one government km label is wrong.
-#  (台64 / 台2 / 台9 北宜 / 北118 壽山路 / 台7乙 5.3K→8.1K were resolved by
-#   dataset 126156's gantry pairs — see the New Taipei block above.)
-#  臺21 53.8K↔51.1K 雙向 (limit 60, 23.94172,120.92913) — single anchor.
-#  台7乙 12.1K→8.2K (40); 台三線 50.5K→51.7K (60) / 31.8K→30.5K (50) /
-#       82.2K→84.3K (60) / 103.2K→108K & 114.3K→123.6K (60) /
-#       內門 389.5K→392.5K (60); 台66 3K→14.8K (80); 台13甲 8.3K→9.5K &
-#       9.8K→11K (60); 縣140 16.2K→16.9K & 23.1K→25.1K (60); 市道182
-#       27.2K→28.4K 雙向 (50) & 28.9K→31.8K (50); 台62甲 3號隧道→東海街
-#       (50, 25.124674,121.77938) — all single witness coordinate, no
-#       independent anchors yet.
+# In no current list (checked 2026-12-26 against 7320 and the county lists on
+# hand), so taken down or switched off. Do not add one unless a list names it
+# again; the build now warns about every flagged zone no section covers:
+#  桃園 台61 觀音–新屋 41.5K→46.8K north / 41.6K→46.9K south (90), 台66 3K→6.9K east
+#       (80) and 14.8K→11.5K west (90), 台7乙 12.1K→8.2K both ways (40), 青山路二段
+#       both ways (50): in the 2024 ticket statistics (171463), gone from 25935.
+#  雲林 台61 218.25K→226.25K both ways (90): in the 2024 list 144355, gone from the
+#       editions 178357/178358.
 #
-# From the 2026-10 catalog sweep (keyword blind spot 區間平均速率 / 違規照相):
-#  新北 126156 — all 14 rows curated above (New Taipei block); the dataset
-#       also lists a second 台64 25.2K entry on the 錦和路 ramp, deliberately
-#       not duplicated.
-#  苗栗 178412 — 14 rows, one coordinate each: 台61 122.6→115.6K & 122.2→130.2K
-#       (already curated above from 7320), 台13甲 8.3→9.5K & 9.8→11K (60),
-#       縣140, 台3, 台6 … (row 2 has lon 122.6769237: a typo for 120.67).
-#  南投 171261 — 臺21 53.8↔51.1K both directions share one coordinate
-#       (23.94172,120.929131), lengths 2729.2 / 2800.3 m.
-#  新竹縣 172950 — 台3 82.2→84.3K (24.703494,121.047095, 60) and 台15 鳳鼻尾隧道
-#       66.3→69.5K (24.877896,120.954688, 60), 雙向, one coordinate each.
-#  彰化 178161 — 台61 南向北 177→168.1K (24.081824,120.420383, 90).
-#  雲林 144355 — 台61 南下 218.25→226.25K (23.774952,120.27286, 90) + northbound twin.
-#  高雄 176559 — 松藝路 both directions (22.669723,120.343016 / 22.659094,
-#       120.340722, 50, ~1.3 km) and 市道182 28.9→31.8K (22.924803,120.421616).
-#  臺東 178734 — gives both gantries of the two zones curated above:
-#       臺11線 小馬 (23.007769,121.323528)↔(22.980172,121.309662) and 臺9戊
-#       壽卡 (22.2779495,120.8645642)↔(22.254910,120.841083), within ~25 m of
-#       the curated points; use them as the cross-check when revisiting.
+# Enforced in finer steps than the app can follow, because the gantries between
+# the two mouths have no GPS:
+#  台9  觀音隧道: three chained zones per direction (129K404→131K860→134K538→136K883,
+#       136K912→134K405→131K849→129K360); curated as one, mouth to mouth. 中仁隧道 (two
+#       per direction) likewise.
+#  國道5 雪山隧道: gantries at 16.9/18.3/19.7/21.1/22.5/23.9/25.3/26.7K both ways
+#       (100857; 7320 lists them as 科技執法 points, limit 90). The averages run
+#       between consecutive gantries.
 #
-# From the 2026-10 county-portal sweep — 宜蘭 opendata.e-land.gov.tw dataset
-# e979866f 科學儀器執法設備設置地點(區間測速): one coordinate per row (the
-# entry gantry of that direction), limit, km range. The 7320 witnesses only
-# gave the southbound 觀音/谷風 zones curated above; 觀音隧道 is enforced as
-# three consecutive zones per direction, so the curated single bore zone is a
-# simplification to revisit with these gantries:
-#  台9線68k+600m至56k+600m南往北 — limit 40, 南向北, 頭城鎮, gantry 24.849023,121.793895
-#  台9線56k+600m至68k+600m北往南 — limit 40, 北向南, 頭城鎮, gantry 24.865317,121.775863
-#  台9線108k+269m至南澳鄉台9線110k+995m(東澳隧道南下) — limit 70, 北向南, 蘇澳鎮, gantry 24.560524,121.842328
-#  台9線110k+960m至蘇澳鎮台9線108k+224m(東澳隧道北上) — limit 70, 南向北, 南澳鄉, gantry 24.536792,121.836654
-#  台9線129k+404m至131k+860m(觀音隧道南下) — limit 70, 北向南, 南澳鄉, gantry 24.433311,121.77481
-#  台9線131k+860m至134k+538m(觀音隧道南下) — limit 70, 北向南, 南澳鄉, gantry 24.390111,121.78547
-#  台9線134k+538m至136k+883m(觀音隧道南下) — limit 70, 北向南, 南澳鄉, gantry 24.369637,121.780304
-#  台9線136k+912m至134k+405m(觀音隧道北上) — limit 70, 南向北, 南澳鄉, gantry 24.369045,121.780426
-#  台9線134k+405m至131k+849m(觀音隧道北上) — limit 70, 南向北, 南澳鄉, gantry 24.390937,121.785707
-#  台9線131k+849m至129k+360m(觀音隧道北上) — limit 70, 南向北, 南澳鄉, gantry 24.413862,121.786074
-#  台9線137k+295m至141k+458m(谷風隧道南下) — limit 70, 北向南, 南澳鄉, gantry 24.365218,121.777975
-#  台9線141k+420m至137k+205m(谷風隧道北上) — limit 70, 南向北, 南澳鄉, gantry 24.560524,121.842328
-#       (that last coordinate repeats the 東澳隧道南下 row — an upstream copy-paste; use OSM portals)
-#
-# From the 2026-08 county sweep (datasets 144579 屏東, 100857 雪山隧道 —
-# both publish descriptions/km-markers only, no coordinates):
-#  台1  戰備跑道 429.5K→433K 南向 / 433K→429.5K 北向 (limit 70) — 屏東
-#  台26 尖山段 8.4K→13.2K 南向 / 13.7K→8.5K 北向 (limit 70) — 屏東
-#  台9  草埔森永隧道 434.4K→437.2K 南向 / 437.2K→434.3K 北向 (limit 70) — 屏東
-#  國道5 雪山隧道 gantry ladder at 16.9/18.3/19.7/21.1/22.5/23.9/25.3/26.7K,
-#       both directions (dataset lists per-gantry km, no coordinates; the
-#       enforced averages run between consecutive gantries).
+# To confirm with a list or a ride:
+#  - The lists 178412 (苗栗), 176559 (高雄), 144579 (屏東) and 172950 (新竹縣) only answer
+#    from Taiwan. Each may give the gantry of the other direction: compare them
+#    with the 2026-12 batch, first of all 縣道140 (ends ±100 m).
+#  - 台62甲: which 東海街 junction ends the zone. 向上路: the 中興路 end.
+#  - 台64 25.2K has a second entry gantry on the 錦和路 ramp (126156), deliberately
+#    not duplicated.

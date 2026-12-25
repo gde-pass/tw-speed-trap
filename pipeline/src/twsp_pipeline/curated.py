@@ -1,9 +1,11 @@
 """Curated point cameras (pipeline/data/curated_points.yaml): cameras transcribed
 from lists that are not machine-readable — 花蓮's PDF (data.gov.tw 177297)
-names 43 poles and junctions with no coordinates. Each entry records where it
-came from (dataset, edition), how it was placed (method) and what the list
-says (items, limit, direction), so the weekly build stays deterministic and
-the entry can be re-checked when the agency publishes a new edition."""
+names 43 poles and junctions with no coordinates — or whose list gives a wrong
+one. Each entry records where it came from (dataset, edition), how it was
+placed (method, and position_source when another dataset gave the coordinate)
+and what the list says (items, limit, direction), so the weekly build stays
+deterministic and the entry can be re-checked when the agency publishes a new
+edition."""
 
 from pathlib import Path
 

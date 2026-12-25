@@ -92,3 +92,42 @@ drop:
     description: 斗六市台3線公路248k+970m處
     keep: gov.tw:7320
     evidence: 178358 point (23.73615,120.59795) is 2.1 km from the 247k+450m pole both lists agree on, over 1.52 km of road; 7320 (23.71732,120.56926) is 1.55 km from it.
+  # Settled by the official kilometre posts (2026-12-26): freeway posts every 100 m
+  # (data.gov.tw 95016), provincial ones every 500 m (公路局 7040, as imported into
+  # OpenStreetMap). Of 504 cameras that name a kilometre, these provincial ones stand
+  # 0.8–3.4 km from it; the rest agree, once a road's renumbering is allowed for.
+  # Freeway rows off their road are moved by the build itself (freeway_posts.py);
+  # this one stands on 國道8, only at the wrong kilometre.
+  - source: gov.tw:13940
+    description: 國道八號東向4.2公里
+    keep: curated:points.yaml
+    evidence: 13940 point (23.08961,120.20962) is at km 1.8; 7320 is 39 m from post 4.2K. Re-created there with 13940's limit of 80, the lower of the two (7320 says 100).
+  - source: gov.tw:172174
+    description: 頭份市 台1線98.3公里處
+    keep: curated:points.yaml
+    evidence: point (24.67443,120.91392) is on 正興路, 3.4 km east of 台1's posts 98K and 98.5K.
+  - source: gov.tw:170673
+    description: 和平區台8線17.1K近實踐橋(雙向)
+    keep: curated:points.yaml
+    evidence: point (24.16072,120.85986) is 3.3 km west of post 17K; 17.1K by the posts is 14 m from 實踐橋, the bridge the row names.
+  - source: gov.tw:83881
+    description: 沙鹿區中清路七段(台10線5.5K)
+    keep: gov.tw:7320
+    evidence: 83881 point (24.25014,120.58639) is 1277 m from post 5.5K, 7320's 49 m.
+  - source: gov.tw:7320
+    description: 台62甲1號隧道出口(0.7K處)
+    keep: curated:points.yaml
+    evidence: point (25.13217,121.77228) is 2.4 km from the road's zero, between tunnels 2 and 3; tunnel 1's northbound mouth is at 0.68 km.
+  - source: gov.tw:7320
+    description: 臺17線152.6公里大潭寮路口
+    keep: gov.tw:53645
+    evidence: point (23.18919,120.12498) is on 南26, 830 m west of 台17; that road meets 台17 at (23.18776,120.13306), beside 大潭寮 and at 152.6K by the neighbouring cameras.
+  # Zone rows whose own coordinate cannot be used.
+  - source: gov.tw:7320
+    description: 市道182線27.2248公里至28.358公里處(往高雄)；市道182線28.3378公里至27.1907公里處(往關廟)
+    keep: curated:sections.yaml
+    evidence: point (22.95045,120.38326) is 22.2 km from the road's origin, five short of the kilometres that both this row and 139129 give; the 27.68K and 28.23K cameras are at 27.8 and 28.2 km.
+  - source: gov.tw:7320
+    description: 台15線鳳鼻隧道
+    keep: curated:points.yaml
+    evidence: point (24.87992,120.95467) is inside the bore. Southbound the zone is a section; northbound it stays a point alert, moved to the 69.5K gantry (see sections.yaml for why).

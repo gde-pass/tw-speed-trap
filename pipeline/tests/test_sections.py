@@ -1,3 +1,4 @@
+import math
 import sqlite3
 from pathlib import Path
 
@@ -104,10 +105,64 @@ def test_a_two_way_zone_curated_one_way_is_reported():
     assert not kept and not any(k.startswith("section_curated_one_way_only") for k in dropped)
 
 
+def _zone_row(id, lat, lon, description, source="gov.tw:7320"):
+    return Camera(id=id, lat=lat, lon=lon, type="fixed", speed_limit=70, bearing=None, city="花蓮縣",
+                  description=description, source=source, last_seen="2026-12-26", zone_row=True)
+
+
+def test_a_flagged_row_goes_whatever_its_text_or_source():
+    zone = [_endpoint("sb", "start", 24.281663, 121.746012), _endpoint("sb", "end", 24.248183, 121.714880)]
+    mid_bore = _zone_row("a", 24.266958, 121.7247, "蘇花改中仁隧道")  # 600 m from the straight line, no 至
+    other_list = _zone_row("b", 24.2650, 121.7310, "台三線51.7K健康路口至50.5K新龍路口", source="gov.tw:25935")
+    kept, dropped = suppress_section_hint_points([mid_bore, other_list], zone, "gov.tw:7320")
+    assert not kept
+    assert sum(k.startswith("section_hint_suppressed:") for k in dropped) == 2
+
+
+def test_a_flagged_row_without_a_section_stays_and_is_reported():
+    """27 zones were announced as one camera for a year and nothing said so."""
+    zone = [_endpoint("sb", "start", 24.281663, 121.746012), _endpoint("sb", "end", 24.248183, 121.714880)]
+    lonely = _zone_row("c", 23.0, 120.4, "台3線82.2公里至84.3公里")
+    kept, dropped = suppress_section_hint_points([lonely], zone, "gov.tw:7320")
+    assert kept == [lonely]
+    assert dropped == {"section_missing:台3線82.2公里至84.3公里": 1}
+
+
+SHIPPED = Path(__file__).resolve().parents[1] / "data/sections.yaml"
+
+
+def _shipped_zones():
+    sections, cameras = load_sections(SHIPPED, "2026-12-26")
+    ends = {(cam.section_id, cam.section_role): cam for cam in cameras}
+    return [(s, ends[s.id, "start"], ends[s.id, "end"]) for s in sections]
+
+
+def _metres(a, b):
+    return math.hypot((a.lat - b.lat) * 110_540, (a.lon - b.lon) * 111_320 * math.cos(math.radians(a.lat)))
+
+
 def test_every_shipped_section_is_complete():
-    shipped = Path(__file__).resolve().parents[1] / "data/sections.yaml"
-    sections, cameras = load_sections(shipped, "2026-12-25")
+    sections, cameras = load_sections(SHIPPED, "2026-12-26")
     ids = [s.id for s in sections]
-    assert len(ids) == len(set(ids)) >= 45
-    assert {"guanyin-tunnel-nb", "gufeng-nb"} <= set(ids)
+    assert len(ids) == len(set(ids)) >= 96
+    assert {"guanyin-tunnel-nb", "gufeng-nb", "tai9-beiyi-56-sb", "tai9-beiyi-56-nb"} <= set(ids)
     assert all(cam.bearing is not None for cam in cameras)
+
+
+def test_a_shipped_section_is_never_shorter_than_the_straight_line():
+    """length_m is the road between the two gantries: a typo in either shows here
+    (金門大橋 carried a length 28 % too long until 2026-12, the other way round)."""
+    for section, entry, exit_ in _shipped_zones():
+        straight = _metres(entry, exit_)
+        assert straight * 0.995 <= section.length_m, section.id
+        assert section.length_m <= straight * 5, section.id
+
+
+def test_no_two_shipped_sections_start_together_for_the_same_traffic():
+    """The tracker enters the nearest gantry within 60 m whose direction fits, so
+    two such entries would make it guess (中仁隧道 and 臺9丁線 started 56 m apart)."""
+    zones = _shipped_zones()
+    for i, (a, a_entry, _) in enumerate(zones):
+        for b, b_entry, _ in zones[i + 1 :]:
+            turn = abs((a_entry.bearing - b_entry.bearing + 180) % 360 - 180)
+            assert turn > 120 or _metres(a_entry, b_entry) > 120, (a.id, b.id)

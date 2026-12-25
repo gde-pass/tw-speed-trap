@@ -162,10 +162,10 @@ geocodes:
     method: 7320-twin
     note: "7320 twin: 臺17線153.95公里處"
   - place: "臺17線152.6公里大潭寮路口"
-    lat: 23.189188
-    lon: 120.124985
-    method: 7320-twin
-    note: "7320 twin: 臺17線152.6公里大潭寮路口"
+    lat: 23.187758
+    lon: 120.133058
+    method: osm-junction
+    note: "台17 x 南26, beside 大潭寮; the 7320 twin stands on 南26, 830 m west of 台17 (dropped in overrides.yaml)"
   - place: "臺17線162.05公里與南38線路口"
     lat: 23.104435
     lon: 120.131676
@@ -637,10 +637,10 @@ geocodes:
     method: osm-junction
     note: "東區; in 東區; shared-node/in-district/clusters=1/nodes=1"
   - place: "【區間平均速率執法系統】一、市道182線27.2248公里至28.358公里處(往高雄)，速限50公里，取締項目：超速，偵測長度：1133.2公尺。二、市道182線28.3378公里至27.1907公里處(往關廟)，速限50公里，取締項目：超速，偵測長度：1147.1公尺。"
-    lat: 22.950447
-    lon: 120.383260
-    method: 7320-twin
-    note: "7320 twin: 市道182線27.2248公里至28.358公里處(往高雄)；市道182線28.3378公里至27.1907公里處(往關廟)"
+    lat: 22.939944
+    lon: 120.422944
+    method: linear-ref
+    note: "27.2248K, the entry of section r182-longqi-eb (sections.yaml has the anchors); the 7320 twin is five kilometres short"
   - place: "中山路與西華南街口路口多功能違規科技執法系統【闖紅燈、紅燈越線、逆向行駛、機車行駛行穿道等】"
     lat: 22.995613
     lon: 120.209830
