@@ -78,7 +78,10 @@ where the app says "zone" and "end of zone" against where the gantries stand.
 
 - [ ] 北宜 56.6K–68.6K (頭城 side), both ways: "zone ahead", then the zone at 40, and
       an average at the end that matches the ride.
-- [ ] 縣道140 三義 and 卓蘭, 台62甲 after tunnel 3: the ends are good to about 100 m.
+- [ ] 縣道140 卓蘭, 台62甲 after tunnel 3: the ends are good to about 100 m.
+- [ ] 台61 通霄 (moved by up to 860 m on 2026-12-26). North: the zone starts at the
+      通霄二 interchange and ends 500 m after 新埔's on-ramp. South: it starts at 通霄二
+      and ends just before the 房裡 exit.
 - [ ] 台9戊 towards 壽卡, past the mouth of 草埔隧道: at most one "zone ahead, limit
       70", never the zone itself; the 壽卡 zone (40) starts further up.
 - [ ] 台15 鳳鼻隧道 southbound is a zone; northbound one camera alert at 69.5K. On 台61

@@ -88,7 +88,7 @@ trigger loops). The build-db --min-count gate now bounds the damage.
 
 **Update, v1.6.1:** every zone the police lists name is in the app now, placed by
 the official kilometre posts, so this is no longer needed to find zones. It would
-still confirm the ends that are only good to 100 m (縣道140, 台62甲), and record a
+still confirm the ends that are only good to 100 m (縣道140 卓蘭, 台62甲), and record a
 camera the app missed or invented, with its exact place, during the ride.
 
 **Problem:** section entry/exit points in `pipeline/data/sections.yaml` are

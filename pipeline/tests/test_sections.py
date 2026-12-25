@@ -158,6 +158,29 @@ def test_a_shipped_section_is_never_shorter_than_the_straight_line():
         assert section.length_m <= straight * 5, section.id
 
 
+# 偵測長度 in the police's own tables: 苗栗 2025-11-14, 新竹縣 2025-08-25, 高雄
+# 2024-11-27 (addresses in sections.yaml). 縣道140 卓蘭 and 台3 獅潭 are further off
+# and wait for a list that only answers from Taiwan.
+OFFICIAL_M = {
+    "tai61-tongxiao-nb": 7040, "tai61-tongxiao-sb": 8025,
+    "tai13a-8-sb": 1139, "tai13a-8-nb": 1137, "tai13a-9-sb": 1207, "tai13a-9-nb": 1210,
+    "r140-sanyi-eb": 746, "r140-sanyi-wb": 748,
+    "tai3-sanwan-sb": 4765, "tai3-sanwan-nb": 4765,
+    "tai3-emei-sb": 2107.9, "tai3-emei-nb": 2103.8,
+    "tai3-neimen-sb": 2831.1, "tai3-neimen-nb": 2858.8,
+    "r182-neimen-eb": 2884.7, "r182-neimen-wb": 2877.2,
+    "songyi-sb": 1307.7, "songyi-nb": 1298.9,
+}
+
+
+def test_a_shipped_section_is_as_long_as_the_police_say():
+    """A simulated ride finds a zone wherever this file puts it, so only an outside
+    number shows a wrong end (台61 通霄 stood up to 840 m off from v1.0.2 to 2026-12)."""
+    lengths = {section.id: section.length_m for section, _, _ in _shipped_zones()}
+    for id, official in OFFICIAL_M.items():
+        assert abs(lengths[id] - official) <= max(60, official * 0.025), id
+
+
 def test_no_two_shipped_sections_start_together_for_the_same_traffic():
     """The tracker enters the nearest gantry within 60 m whose direction fits, so
     two such entries would make it guess (中仁隧道 and 臺9丁線 started 56 m apart)."""

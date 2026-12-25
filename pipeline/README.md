@@ -74,7 +74,8 @@ entry/exit pairs. The lists' own zone rows — flagged 「(區間測速)」 in 7
 `direct` column, by 型式 in 25935, or described 「A至B」 — are replaced by the
 curated section before dedupe. The build warns about a flagged zone without a
 section (it stays one point alert, and its riders hear nothing about their
-average) and about a 雙向 zone curated one way only.
+average) and about a 雙向 zone curated one way only. Where a police table gives a
+zone's official length (偵測長度), `tests/test_sections.py` holds the zone to it.
 Rows whose every enforcement item is parking or a vehicle-class ban
 (違規停車, 禁行大貨車, 限制車種) are skipped as well: they never concern a
 moving rider.
